@@ -74,15 +74,17 @@ def build_release(
             binary_destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(artifact, binary_destination)
 
-            runtime_sources = _runtime_files(native_root / "runtime", target)
+            target_artifact_root = artifact_dir / f"native-{target}"
+            runtime_root = target_artifact_root / "runtime"
+            runtime_sources = _runtime_files(artifact_dir, f"native-{target}/runtime")
             runtime_members = [
-                path.relative_to(native_root).as_posix()
+                path.relative_to(target_artifact_root).as_posix()
                 for path in runtime_sources
             ]
 
             if channel == "complete":
                 for source in runtime_sources:
-                    relative = source.relative_to(native_root).as_posix()
+                    relative = source.relative_to(target_artifact_root).as_posix()
                     destination = staging / relative
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(source, destination)
