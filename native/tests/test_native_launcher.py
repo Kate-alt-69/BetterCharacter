@@ -24,19 +24,41 @@ class NativeLauncherTests(unittest.TestCase):
         member = native_launcher._safe_member_path("bin/windows-x86_64/better-character.exe")
         self.assertEqual(member.parts, ("bin", "windows-x86_64", "better-character.exe"))
 
-    def test_verifies_bin_zip_checksum(self):
+    def test_verifies_outer_and_per_file_checksums(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             bundle = root / "bin.zip"
-            bundle.write_bytes(b"release payload")
-            checksum = hashlib.sha256(bundle.read_bytes()).hexdigest()
-            checksum_zip = root / "bin.sha.zip"
-            with zipfile.ZipFile(checksum_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr("SHA256SUMS", f"{checksum}  bin.zip")
+            member_name = "bin/windows-x86_64/better-character.exe"
 
+            def write_bundle(binary_payload):
+                with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as release:
+                    release.writestr("manifest.json", "{}")
+                    release.writestr(member_name, binary_payload)
+
+            def write_checksums(member_hash):
+                outer_hash = hashlib.sha256(bundle.read_bytes()).hexdigest()
+                checksum_zip = root / "bin.sha.zip"
+                lines = [
+                    f"{outer_hash}  bin.zip",
+                    f"{member_hash}  {member_name}",
+                    f"{hashlib.sha256(b'{}').hexdigest()}  manifest.json",
+                ]
+                with zipfile.ZipFile(checksum_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr("SHA256SUMS", chr(10).join(lines))
+                return checksum_zip
+
+            binary_payload = b"release payload"
+            write_bundle(binary_payload)
+            checksum_zip = write_checksums(hashlib.sha256(binary_payload).hexdigest())
             native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
 
-            bundle.write_bytes(b"tampered payload")
+            # Even when an altered ZIP has a matching outer hash, its member hash must fail.
+            write_bundle(b"tampered binary")
+            checksum_zip = write_checksums(hashlib.sha256(binary_payload).hexdigest())
+            with self.assertRaises(native_launcher.NativeLaunchError):
+                native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
+
+            bundle.write_bytes(b"not a ZIP")
             with self.assertRaises(native_launcher.NativeLaunchError):
                 native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
 
