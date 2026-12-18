@@ -73,17 +73,19 @@ def parse_ldd_output(output: str) -> list[tuple[str, Path]]:
 
 
 def package_name_for(path: Path) -> str | None:
-    result = subprocess.run(
-        ["dpkg-query", "-S", str(path)],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    # dpkg-query returns "package:arch: /path" or "package: /path".
-    owner = result.stdout.splitlines()[0].split(": ", 1)[0]
-    return owner.split(":", 1)[0]
+    candidates = (path, path.resolve())
+    for candidate in candidates:
+        result = subprocess.run(
+            ["dpkg-query", "-S", str(candidate)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            # dpkg-query returns "package:arch: /path" or "package: /path".
+            owner = result.stdout.splitlines()[0].split(": ", 1)[0]
+            return owner.split(":", 1)[0]
+    return None
 
 
 def collect(binary: Path, runtime_dir: Path) -> list[str]:
