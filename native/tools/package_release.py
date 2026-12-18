@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import shutil
 import tempfile
 import zipfile
@@ -51,9 +50,16 @@ def build_release(
         raise ValueError("version must be a plain numeric semantic version")
 
     cargo_manifest = (native_root / "Cargo.toml").read_text(encoding="utf-8")
-    package_section = re.search(r"(?ms)^\\[package\\](.*?)(?=^\\[|\\Z)", cargo_manifest)
-    version_match = re.search(r'^version\\s*=\\s*"([^"]+)"', package_section.group(1), re.MULTILINE) if package_section else None
-    if not version_match or version_match.group(1) != version:
+    in_package = False
+    cargo_version = None
+    for line in cargo_manifest.splitlines():
+        item = line.strip()
+        if item.startswith("["):
+            in_package = item == "[package]"
+        elif in_package and item.startswith("version") and "=" in item:
+            cargo_version = item.split("=", 1)[1].strip().strip('"')
+            break
+    if cargo_version != version:
         raise ValueError("Release version must match native/Cargo.toml package version")
 
     release_config_path = native_root.parent / "better_character" / "native_release.json"
