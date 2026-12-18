@@ -4,9 +4,11 @@ import hashlib
 import json
 import tempfile
 import unittest
+import sys
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parents[1]))
 from tools.package_release import TARGETS, build_release
 
 
@@ -16,7 +18,19 @@ class ReleasePackagingTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.artifacts = self.root / "artifacts"
         self.native_root = self.root / "native"
+        (self.native_root / "tools").mkdir(parents=True)
         self.output = self.root / "dist"
+        config = {
+            "version": "0.1.0",
+            "channels": {
+                "compact": {"tag": "v0.1.0-compact"},
+                "complete": {"tag": "v0.1.0-complete"},
+            },
+        }
+        (self.root / "better_character").mkdir()
+        (self.root / "better_character" / "native_release.json").write_text(
+            json.dumps(config), encoding="utf-8"
+        )
         for target, executable in TARGETS.items():
             folder = self.artifacts / f"native-{target}"
             folder.mkdir(parents=True)
