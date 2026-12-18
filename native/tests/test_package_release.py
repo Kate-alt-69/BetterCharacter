@@ -32,7 +32,12 @@ class ReleasePackagingTests(unittest.TestCase):
             json.dumps(config), encoding="utf-8"
         )
         (self.native_root / "Cargo.toml").write_text(
-            '[package]\\nname = "better-character"\\nversion = "0.1.0"\\n',
+            chr(10).join([
+                "[package]",
+                'name = "better-character"',
+                'version = "0.1.0"',
+                "",
+            ]),
             encoding="utf-8",
         )
         for target, executable in TARGETS.items():
