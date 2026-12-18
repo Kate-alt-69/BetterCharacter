@@ -13,7 +13,9 @@ on:
   pull_request:
     paths:
       - "native/**"
-      - "better_character/native_release.json"
+      - "better_character/**"
+      - "README.md"
+      - "build.py"
       - ".github/workflows/native-release.yml"
   workflow_dispatch:
     inputs:
