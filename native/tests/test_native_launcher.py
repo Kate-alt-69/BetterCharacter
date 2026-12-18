@@ -32,7 +32,7 @@ class NativeLauncherTests(unittest.TestCase):
             checksum = hashlib.sha256(bundle.read_bytes()).hexdigest()
             checksum_zip = root / "bin.sha.zip"
             with zipfile.ZipFile(checksum_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr("SHA256SUMS", f"{checksum}  bin.zip\\n")
+                archive.writestr("SHA256SUMS", f"{checksum}  bin.zip")
 
             native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
 
