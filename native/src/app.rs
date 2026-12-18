@@ -659,7 +659,7 @@ impl BetterCharacterApp {
                     this.notice = format!("Facing direction: {}°", this.facing_yaw).into();
                     cx.notify();
                 }))
-                .child(action_button(cx, "Cancel  (Esc)", false, |this, cx| {
+                .child(action_button(cx, "Cancel", false, |this, cx| {
                     this.notice = "Stage cancelled. No Blender data was changed.".into();
                     cx.notify();
                 }))
@@ -748,7 +748,7 @@ impl BetterCharacterApp {
                 }))
                 .child(action_button(
                     cx,
-                    "Build & Post-Edit  (Enter)",
+                    "Build & Post-Edit",
                     true,
                     |this, cx| {
                         this.stage = Stage::PostEdit;
