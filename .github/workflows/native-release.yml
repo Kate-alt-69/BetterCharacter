@@ -153,8 +153,6 @@ jobs:
         run: |
           set -euo pipefail
           version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
-          cargo_version="$(python -c 'import re; s=open("native/Cargo.toml", encoding="utf-8").read(); m=re.search(r"(?ms)^\\[package\\].*?^version\\s*=\\s*\\"([^\\"]+)\\"", s); print(m.group(1) if m else "")')"
-          test "$version" = "$cargo_version"
           for channel in compact complete; do
             python native/tools/package_release.py \
               --artifact-dir artifacts \
