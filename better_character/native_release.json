@@ -14,7 +14,8 @@
     }
   },
   "assets": {
-    "binary_bundle": "bin.zip",
+    "index_bundle": "bin.zip",
+    "platform_bundle_pattern": "bin-{target}.zip",
     "checksum_bundle": "bin.sha.zip",
     "checksum_member": "SHA256SUMS",
     "manifest_member": "manifest.json"
