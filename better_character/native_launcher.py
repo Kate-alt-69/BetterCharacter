@@ -215,11 +215,15 @@ def _verify_bundle_checksum(bundle_path, checksum_path, checksum_member):
 
 	try:
 		with zipfile.ZipFile(bundle_path, "r") as bundle:
-			members = {
-				info.filename: info
-				for info in bundle.infolist()
-				if not info.is_dir()
-			}
+			members = {}
+			for info in bundle.infolist():
+				if info.is_dir():
+					continue
+				if info.filename in members:
+					raise NativeLaunchError(
+						f"Binary archive contains a duplicate member: {info.filename}"
+					)
+				members[info.filename] = info
 			if set(member_hashes) != set(members):
 				missing = sorted(set(members) - set(member_hashes))
 				extra = sorted(set(member_hashes) - set(members))
@@ -242,10 +246,14 @@ def _safe_member_path(name):
 	if not isinstance(name, str) or not name or "\x00" in name or "\\" in name:
 		raise NativeLaunchError("Release archive contains an invalid path")
 	member = PurePosixPath(name)
-	if member.is_absolute() or any(part in {"", ".", ".."} for part in member.parts):
-		raise NativeLaunchError(f"Release archive contains an unsafe path: {name}")
-	if member.parts and ":" in member.parts[0]:
-		raise NativeLaunchError(f"Release archive contains a drive-qualified path: {name}")
+	parts = name.split("/")
+	if (
+		member.is_absolute()
+		or member.as_posix() != name
+		or any(part in {"", ".", ".."} for part in parts)
+		or any(":" in part for part in parts)
+	):
+		raise NativeLaunchError(f"Release archive contains an unsafe or non-canonical path: {name}")
 	return member
 
 
