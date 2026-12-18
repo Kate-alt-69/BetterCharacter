@@ -418,6 +418,12 @@ impl BetterCharacterApp {
             )
             .child(
                 div()
+                    .text_xs()
+                    .text_color(rgb(0x858e9a))
+                    .child(self.stage.description()),
+            )
+            .child(
+                div()
                     .flex()
                     .flex_1()
                     .items_center()
@@ -457,13 +463,13 @@ impl BetterCharacterApp {
                         div()
                             .text_xs()
                             .text_color(rgb(0x858e9a))
-                            .child("MMB Orbit  ·  Shift+MMB Pan  ·  Wheel Zoom"),
+                            .child("Viewport input activates after Blender connects."),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(0x858e9a))
-                            .child("X: X-Ray  ·  M: Mirror  ·  C: Recenter"),
+                            .child("Pointer editing is waiting for IPC."),
                     ),
             )
     }
