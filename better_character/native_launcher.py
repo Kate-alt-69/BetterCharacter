@@ -79,7 +79,7 @@ def _install_root():
     return root
 
 
-def _request(url):
+def _request(url, accept="application/vnd.github+json"):
     if not url.startswith("https://api.github.com/") and not url.startswith(
         "https://github.com/" + _REPOSITORY + "/releases/download/"
     ):
@@ -87,7 +87,7 @@ def _request(url):
     request = urllib.request.Request(
         url,
         headers={
-            "Accept": "application/vnd.github+json",
+            "Accept": accept,
             "User-Agent": _USER_AGENT,
             "X-GitHub-Api-Version": "2026-03-10",
         },
@@ -128,7 +128,7 @@ def _download_asset(asset, destination):
     temporary = destination.with_suffix(destination.suffix + ".part")
     digest = hashlib.sha256()
     try:
-        with _request(url) as response, open(temporary, "wb") as output:
+        with _request(url, accept="application/octet-stream") as response, open(temporary, "wb") as output:
             while True:
                 chunk = response.read(_CHUNK_SIZE)
                 if not chunk:
@@ -266,9 +266,10 @@ def _valid_existing_install(install_dir, version, channel, target, executable_na
         return None
     if not binary.is_file() or _sha256_file(binary) != data.get("binary_sha256"):
         return None
+    runtime_hashes = data.get("runtime_sha256", {})
     for relative in data.get("runtime", []):
         path = install_dir.joinpath(*_safe_member_path(relative).parts)
-        if not path.is_file():
+        if not path.is_file() or _sha256_file(path) != runtime_hashes.get(relative):
             return None
     return binary
 
@@ -329,6 +330,11 @@ def ensure_native_binary(distribution=None):
         if not staged_binary.is_file():
             raise NativeLaunchError("The downloaded bundle did not contain its declared executable")
 
+        runtime_hashes = {}
+        for relative in runtime_members:
+            runtime_path = staging.joinpath(*_safe_member_path(relative).parts)
+            runtime_hashes[relative] = _sha256_file(runtime_path)
+
         marker_data = {
             "version": config["version"],
             "channel": channel,
@@ -337,11 +343,17 @@ def ensure_native_binary(distribution=None):
             "binary": binary_member,
             "binary_sha256": _sha256_file(staged_binary),
             "runtime": runtime_members,
+            "runtime_sha256": runtime_hashes,
         }
         (staging / "installed.json").write_text(
             json.dumps(marker_data, indent=2) + "\n",
             encoding="utf-8",
         )
+
+        # Downloaded archives are temporary; the installed tree keeps only
+        # verified executable/runtime files and its install marker.
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(staging / "complete-download", ignore_errors=True)
 
         install_dir.parent.mkdir(parents=True, exist_ok=True)
         if install_dir.exists():
