@@ -1040,7 +1040,7 @@ pub fn run(mode: UiMode) {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            move |_, cx| cx.new(|_| BetterCharacterApp::new(mode)),
+            move |_, cx| cx.new(move |_| BetterCharacterApp::new(mode)),
         )
         .detach_and_log_err(cx);
         cx.activate(true);
