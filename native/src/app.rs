@@ -1033,7 +1033,7 @@ fn marker(color: u32) -> impl IntoElement {
 }
 
 pub fn run(mode: UiMode) {
-    application().run(|cx: &mut App| {
+    application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1440.0), px(900.0)), cx);
         cx.open_window(
             WindowOptions {
