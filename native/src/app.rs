@@ -55,6 +55,7 @@ struct BetterCharacterApp {
     extra_arm_pairs: u8,
     tentacle_count: u8,
     tentacle_segments: u8,
+    pattern_index: u8,
     add_twist_bones: bool,
     add_eye_aim: bool,
     add_basic_face: bool,
@@ -81,6 +82,7 @@ impl BetterCharacterApp {
             extra_arm_pairs: 0,
             tentacle_count: 0,
             tentacle_segments: 5,
+            pattern_index: 0,
             add_twist_bones: true,
             add_eye_aim: true,
             add_basic_face: false,
@@ -452,12 +454,21 @@ impl BetterCharacterApp {
                     .text_color(rgb(0x828b97))
                     .child("PATTERN"),
             )
-            .child(
-                action_button(cx, "Auto Detect  ▾", false, |this, cx| {
-                    this.notice = "Pattern selection will be sent to Blender after IPC connects.".into();
+            .child(action_button(
+                cx,
+                match self.pattern_index {
+                    0 => "Auto Detect  ▾",
+                    1 => "Humanoid  ▾",
+                    2 => "Multi-Arm  ▾",
+                    _ => "Radial / Tentacle  ▾",
+                },
+                false,
+                |this, cx| {
+                    this.pattern_index = (this.pattern_index + 1) % 4;
+                    this.notice = "Pattern choice will be sent to Blender when the bridge connects.".into();
                     cx.notify();
-                }),
-            )
+                },
+            ))
             .child(div().text_xs().text_color(rgb(0x828b97)).child("LIMBS & APPENDAGES"))
             .child(toggle_row(cx, "Fingers", self.include_fingers, |this, cx| {
                 this.include_fingers = !this.include_fingers;
@@ -482,6 +493,16 @@ impl BetterCharacterApp {
                     this.tentacle_count.saturating_sub(1)
                 };
                 cx.notify();
+            }))
+            .children((self.tentacle_count > 0).then(|| {
+                counter_row(cx, "Chain segments", self.tentacle_segments, 16, |this, delta, cx| {
+                    this.tentacle_segments = if delta > 0 {
+                        this.tentacle_segments.saturating_add(1).min(16)
+                    } else {
+                        this.tentacle_segments.saturating_sub(1).max(2)
+                    };
+                    cx.notify();
+                })
             }))
             .child(div().text_xs().text_color(rgb(0x828b97)).child("CONTROLLERS & BINDING"))
             .child(toggle_row(cx, "Twist bones", self.add_twist_bones, |this, cx| {
@@ -515,12 +536,12 @@ impl BetterCharacterApp {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(action_button(cx, "Rotate 90°  (R)", false, |this, cx| {
+                .child(action_button(cx, "Rotate 90°", false, |this, cx| {
                     this.facing_yaw = (this.facing_yaw + 90) % 360;
                     this.notice = format!("Facing direction: {}°", this.facing_yaw).into();
                     cx.notify();
                 }))
-                .child(action_button(cx, "Flip 180°  (F)", false, |this, cx| {
+                .child(action_button(cx, "Flip 180°", false, |this, cx| {
                     this.facing_yaw = (this.facing_yaw + 180) % 360;
                     this.notice = format!("Facing direction: {}°", this.facing_yaw).into();
                     cx.notify();
@@ -529,25 +550,31 @@ impl BetterCharacterApp {
                     this.notice = "Stage cancelled. No Blender data was changed.".into();
                     cx.notify();
                 }))
-                .child(action_button(cx, "Yes, Next: Body  (Enter)", true, |this, cx| {
+                .child(action_button(cx, "Yes, Next: Body", true, |this, cx| {
                     this.stage = Stage::Body;
                     this.mode = UiMode::Stage;
                     this.notice = "Body pointer placement selected. Waiting for Blender mesh data.".into();
                     cx.notify();
                 })),
-            Stage::Body => div()
+            Stage::Body => {
+                let next_label = if self.include_fingers || self.include_toes {
+                    "Next: Fingers / Toes"
+                } else {
+                    "Build & Post-Edit"
+                };
+                div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(action_button(cx, "Mirror X  (M)", self.mirror_x, |this, cx| {
+                .child(action_button(cx, "Mirror X", self.mirror_x, |this, cx| {
                     this.mirror_x = !this.mirror_x;
                     cx.notify();
                 }))
-                .child(action_button(cx, "X-Ray  (X)", self.xray, |this, cx| {
+                .child(action_button(cx, "X-Ray", self.xray, |this, cx| {
                     this.xray = !this.xray;
                     cx.notify();
                 }))
-                .child(action_button(cx, "Recenter  (C)", false, |this, cx| {
+                .child(action_button(cx, "Recenter", false, |this, cx| {
                     this.notice = "Recenter queued for the Blender bridge.".into();
                     cx.notify();
                 }))
@@ -559,21 +586,22 @@ impl BetterCharacterApp {
                     this.stage = Stage::Front;
                     cx.notify();
                 }))
-                .child(action_button(cx, "Build & Post-Edit  (Enter)", true, |this, cx| {
+                .child(action_button(cx, next_label, true, |this, cx| {
                     this.stage = if this.include_fingers || this.include_toes { Stage::Hands } else { Stage::PostEdit };
                     this.mode = if this.stage == Stage::PostEdit { UiMode::PostEdit } else { UiMode::Stage };
                     this.notice = "Stage advanced. Rig generation waits for Blender IPC.".into();
                     cx.notify();
-                })),
+                }))
+            },
             Stage::Hands => div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(action_button(cx, "Mirror X  (M)", self.mirror_x, |this, cx| {
+                .child(action_button(cx, "Mirror X", self.mirror_x, |this, cx| {
                     this.mirror_x = !this.mirror_x;
                     cx.notify();
                 }))
-                .child(action_button(cx, "X-Ray  (X)", self.xray, |this, cx| {
+                .child(action_button(cx, "X-Ray", self.xray, |this, cx| {
                     this.xray = !this.xray;
                     cx.notify();
                 }))
