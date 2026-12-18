@@ -35,7 +35,7 @@ class ReleasePackagingTests(unittest.TestCase):
             folder = self.artifacts / f"native-{target}"
             folder.mkdir(parents=True)
             (folder / executable).write_bytes(f"fake binary for {target}".encode())
-            runtime = self.native_root / "runtime" / target
+            runtime = self.artifacts / f"native-{target}" / "runtime" / target
             runtime.mkdir(parents=True)
             (runtime / "helper.dat").write_bytes(b"runtime payload")
 
