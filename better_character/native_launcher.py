@@ -432,7 +432,10 @@ def launch_native_ui(ui="stage", distribution=None):
 	args = [str(binary), "--ui", ui]
 	kwargs = {"cwd": str(binary.parent.parent.parent)}
 	if sys.platform == "win32":
-		kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+		kwargs["creationflags"] = (
+			getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+			| getattr(subprocess, "CREATE_NO_WINDOW", 0)
+		)
 	try:
 		return subprocess.Popen(args, **kwargs)
 	except OSError as exc:
