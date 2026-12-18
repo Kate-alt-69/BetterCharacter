@@ -1,0 +1,17 @@
+schema_version = "1.0.0"
+
+id = "better_character"
+version = "0.1.0"
+name = "BetterCharacter"
+tagline = "Dedicated Character Stage Window, Dynamic Pattern Auto-Rigger & Modular Rig Controllers"
+maintainer = "Kate"
+type = "add-on"
+
+blender_version_min = "4.2.0"
+
+license = [
+	"SPDX:MIT",
+]
+
+[permissions]
+files = "Save and load user rigging Pattern Memory JSON presets inside the add-on folder"
