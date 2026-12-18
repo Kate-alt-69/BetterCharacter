@@ -746,17 +746,12 @@ impl BetterCharacterApp {
                     this.mode = UiMode::Stage;
                     cx.notify();
                 }))
-                .child(action_button(
-                    cx,
-                    "Build & Post-Edit",
-                    true,
-                    |this, cx| {
-                        this.stage = Stage::PostEdit;
-                        this.mode = UiMode::PostEdit;
-                        this.notice = "Rig generation waits for Blender IPC.".into();
-                        cx.notify();
-                    },
-                )),
+                .child(action_button(cx, "Build & Post-Edit", true, |this, cx| {
+                    this.stage = Stage::PostEdit;
+                    this.mode = UiMode::PostEdit;
+                    this.notice = "Rig generation waits for Blender IPC.".into();
+                    cx.notify();
+                })),
             Stage::PostEdit => div()
                 .flex()
                 .items_center()
