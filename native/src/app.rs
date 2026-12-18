@@ -1,6 +1,6 @@
 use gpui::{
-    App, Bounds, Context, IntoElement, Render, SharedString, Window, WindowBounds, WindowOptions,
-    div, prelude::*, px, rgb, size, TaskExt,
+    App, Bounds, Context, IntoElement, Render, SharedString, TaskExt, Window, WindowBounds,
+    WindowOptions, div, prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
 use std::rc::Rc;
