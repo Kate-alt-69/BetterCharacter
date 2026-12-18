@@ -3,6 +3,7 @@ use gpui::{
     WindowBounds, WindowOptions, px, prelude::*,
 };
 use gpui_platform::application;
+use std::rc::Rc;
 
 use crate::ui_mode::UiMode;
 
@@ -163,13 +164,7 @@ impl BetterCharacterApp {
         let mut nav = div()
             .flex()
             .flex_col()
-            .w(px(204.0))
-            .h_full()
-            .p_3()
-            .gap_2()
-            .bg(rgb(0x202328))
-            .border_1()
-            .border_color(rgb(0x30343b));
+            .gap_2();
 
         nav = nav.child(
             div()
@@ -687,7 +682,8 @@ impl BetterCharacterApp {
 
 impl Render for BetterCharacterApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let workspace = if self.mode == UiMode::Stage {
+        let in_stage_workspace = matches!(self.mode, UiMode::Stage | UiMode::PostEdit);
+        let workspace = if in_stage_workspace {
             div()
                 .flex()
                 .flex_1()
@@ -695,7 +691,26 @@ impl Render for BetterCharacterApp {
                 .child(self.render_viewport())
                 .child(self.render_inspector(cx))
         } else {
-            self.render_placeholder_workspace(cx)
+            div()
+                .flex()
+                .flex_1()
+                .gap_2()
+                .child(self.render_placeholder_workspace(cx))
+        };
+
+        let footer = if in_stage_workspace {
+            div().w_full().child(self.render_bottom_bar(cx))
+        } else {
+            div().w_full().child(
+                div()
+                    .h(px(40.0))
+                    .w_full()
+                    .px(px(16.0))
+                    .bg(rgb(0x202328))
+                    .items_center()
+                    .justify_center()
+                    .child(div().text_xs().text_color(rgb(0x858e9a)).child("Workspace shell ready — Blender operations are not wired yet.")),
+            )
         };
 
         div()
@@ -713,18 +728,7 @@ impl Render for BetterCharacterApp {
                     .child(self.render_sidebar(cx))
                     .child(workspace),
             )
-            .child(if self.mode == UiMode::Stage {
-                self.render_bottom_bar(cx)
-            } else {
-                div()
-                    .h(px(40.0))
-                    .w_full()
-                    .px(px(16.0))
-                    .bg(rgb(0x202328))
-                    .items_center()
-                    .justify_center()
-                    .child(div().text_xs().text_color(rgb(0x858e9a)).child("Workspace shell ready — Blender operations are not wired yet."))
-            })
+            .child(footer)
     }
 }
 
@@ -796,6 +800,9 @@ fn counter_row(
     action: impl Fn(&mut BetterCharacterApp, i8, &mut Context<BetterCharacterApp>) + 'static,
 ) -> impl IntoElement {
     let value_text = format!("{value} / {maximum}");
+    let action = Rc::new(action);
+    let decrement_action = Rc::clone(&action);
+    let increment_action = action;
     div()
         .flex()
         .items_center()
@@ -818,7 +825,7 @@ fn counter_row(
                         .cursor_pointer()
                         .child("−")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            action(this, -1, cx);
+                            decrement_action(this, -1, cx);
                             cx.notify();
                         })),
                 )
@@ -831,7 +838,7 @@ fn counter_row(
                         .cursor_pointer()
                         .child("+")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            action(this, 1, cx);
+                            increment_action(this, 1, cx);
                             cx.notify();
                         })),
                 ),
