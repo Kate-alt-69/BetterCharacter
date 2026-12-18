@@ -64,9 +64,10 @@ class NativeLauncherTests(unittest.TestCase):
                     archive.writestr(member_name, binary_payload)
 
             def write_checksums(member_hash):
+                manifest_payload = b'{"format_version":2}'
                 lines = [
                     f"{hashlib.sha256(index.read_bytes()).hexdigest()}  bin.zip",
-                    f"{hashlib.sha256(b'{\"format_version\":2}').hexdigest()}  manifest.json",
+                    f"{hashlib.sha256(manifest_payload).hexdigest()}  manifest.json",
                     f"{hashlib.sha256(platform_bundle.read_bytes()).hexdigest()}  {asset_name}",
                     f"{member_hash}  {asset_name}::{member_name}",
                 ]
