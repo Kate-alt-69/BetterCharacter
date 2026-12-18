@@ -63,7 +63,12 @@ class ReleasePackagingTests(unittest.TestCase):
         with zipfile.ZipFile(checksum) as archive:
             sums = archive.read("SHA256SUMS").decode()
         expected = hashlib.sha256(bundle.read_bytes()).hexdigest()
-        self.assertTrue(sums.startswith(expected + "  bin.zip"))
+        sum_lines = sums.splitlines()
+        self.assertEqual(sum_lines[0], expected + "  bin.zip")
+        with zipfile.ZipFile(bundle) as release:
+            for member in release.namelist():
+                member_hash = hashlib.sha256(release.read(member)).hexdigest()
+                self.assertIn(member_hash + "  " + member, sum_lines)
 
     def test_missing_platform_binary_fails(self):
         (self.artifacts / "native-linux-x86_64" / "better-character").unlink()
