@@ -31,6 +31,10 @@ class ReleasePackagingTests(unittest.TestCase):
         (self.root / "better_character" / "native_release.json").write_text(
             json.dumps(config), encoding="utf-8"
         )
+        (self.native_root / "Cargo.toml").write_text(
+            '[package]\\nname = "better-character"\\nversion = "0.1.0"\\n',
+            encoding="utf-8",
+        )
         for target, executable in TARGETS.items():
             folder = self.artifacts / f"native-{target}"
             folder.mkdir(parents=True)
@@ -69,6 +73,12 @@ class ReleasePackagingTests(unittest.TestCase):
             for member in release.namelist():
                 member_hash = hashlib.sha256(release.read(member)).hexdigest()
                 self.assertIn(member_hash + "  " + member, sum_lines)
+
+    def test_release_version_must_match_cargo_package(self):
+        with self.assertRaisesRegex(ValueError, "native/Cargo.toml"):
+            build_release(
+                self.artifacts, self.native_root, self.output / "wrong-version", "0.2.0", "complete"
+            )
 
     def test_missing_platform_binary_fails(self):
         (self.artifacts / "native-linux-x86_64" / "better-character").unlink()
