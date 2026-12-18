@@ -140,7 +140,7 @@ def collect(binary: Path, runtime_dir: Path) -> list[str]:
         shutil.copytree(runtime_dir, staged_runtime, dirs_exist_ok=True)
 
         rpath = "$ORIGIN/../../runtime/linux-x86_64/lib"
-        subprocess.run(["patchelf", "--set-rpath", rpath, str(staged_binary)], check=True)
+        subprocess.run(["patchelf", "--force-rpath", "--set-rpath", rpath, str(staged_binary)], check=True)
         check = subprocess.run(
             ["ldd", str(staged_binary)],
             check=False,
@@ -154,8 +154,31 @@ def collect(binary: Path, runtime_dir: Path) -> list[str]:
                 + check.stderr
             )
 
+        sidecar_names = {path.name for path in library_dir.iterdir() if path.is_file()}
+        resolved_sidecars = set()
+        for line in check.stdout.splitlines():
+            if "=>" not in line:
+                continue
+            soname, location = line.split("=>", 1)
+            soname = soname.strip().split()[0]
+            resolved = location.strip().split()[0]
+            if soname in sidecar_names:
+                resolved_path = Path(resolved).resolve()
+                if not resolved_path.is_relative_to((staged_runtime / "lib").resolve()):
+                    raise RuntimeError(
+                        f"Sidecar {soname} resolved outside the bundled runtime directory: {resolved}"
+                    )
+                resolved_sidecars.add(soname)
+
+        missing_sidecars = sorted(sidecar_names - resolved_sidecars)
+        if missing_sidecars:
+            raise RuntimeError(
+                "The staged executable did not resolve these bundled sidecars: "
+                + ", ".join(missing_sidecars)
+            )
+
     subprocess.run(
-        ["patchelf", "--set-rpath", "$ORIGIN/../../runtime/linux-x86_64/lib", str(binary)],
+        ["patchelf", "--force-rpath", "--set-rpath", "$ORIGIN/../../runtime/linux-x86_64/lib", str(binary)],
         check=True,
     )
     return copied
