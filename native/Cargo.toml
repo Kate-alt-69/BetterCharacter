@@ -1,0 +1,20 @@
+[package]
+name = "better-character"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Native GPUI companion UI for the BetterCharacter Blender extension"
+license = "MIT"
+
+[[bin]]
+name = "better-character"
+path = "src/main.rs"
+
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "0905f884a690af7dd70e260767bad81ec3d8c862", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "0905f884a690af7dd70e260767bad81ec3d8c862", default-features = false, features = ["font-kit", "wayland", "x11"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
