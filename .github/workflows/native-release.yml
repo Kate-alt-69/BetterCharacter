@@ -55,7 +55,7 @@ jobs:
             executable: better-character
           - target: aarch64-apple-darwin
             bundle_target: macos-aarch64
-            os: macos-14
+            os: macos-15
             executable: better-character
     steps:
       - uses: actions/checkout@v4
