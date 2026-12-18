@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import tempfile
 import zipfile
@@ -48,6 +49,12 @@ def build_release(
         raise ValueError("channel must be compact or complete")
     if not version or any(character not in "0123456789.-" for character in version):
         raise ValueError("version must be a plain numeric semantic version")
+
+    cargo_manifest = (native_root / "Cargo.toml").read_text(encoding="utf-8")
+    package_section = re.search(r"(?ms)^\\[package\\](.*?)(?=^\\[|\\Z)", cargo_manifest)
+    version_match = re.search(r'^version\\s*=\\s*"([^"]+)"', package_section.group(1), re.MULTILINE) if package_section else None
+    if not version_match or version_match.group(1) != version:
+        raise ValueError("Release version must match native/Cargo.toml package version")
 
     release_config_path = native_root.parent / "better_character" / "native_release.json"
     release_config = json.loads(release_config_path.read_text(encoding="utf-8"))
