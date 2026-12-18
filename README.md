@@ -58,7 +58,7 @@ The release build currently targets:
 | Linux x64 | `x86_64-unknown-linux-gnu` |
 | macOS Apple Silicon | `aarch64-apple-darwin` |
 
-Linux builds use the native GPUI backend and are built on Ubuntu 22.04 (glibc 2.35) as a compatibility baseline. The workflow collects non-system X11/xkb runtime libraries and their package copyright notices into the Complete bundle and sets a relative RPATH. Compact downloads those exact sidecars from the matching Complete release.
+Linux builds use the native GPUI backend and are built on Ubuntu 22.04 (glibc 2.35) as a compatibility baseline. The Linux Complete platform archive includes the non-system X11/xkb runtime libraries and their package copyright notices, with a relative RPATH. The Linux Compact archive omits those sidecars; the launcher fetches only the matching Linux Complete archive when needed.
 
 Linux still requires glibc 2.35 or newer, the ELF loader, a working X11 or Wayland session, and compatible host graphics drivers. glibc, the loader, EGL/OpenGL/Vulkan drivers and other OS graphics components are deliberately not bundled. Windows statically links the MSVC C runtime; macOS uses Apple system frameworks.
 
@@ -69,27 +69,30 @@ Every native version has **two GitHub Releases**, with version-matched tags. For
 - `v0.1.0-compact`
 - `v0.1.0-complete`
 
-Each release contains exactly these required bundle assets:
+Each release publishes a small index, one archive per supported platform, and a checksum archive:
 
-- `bin.zip` — executable(s), release manifest and, for Complete, staged runtime files.
-- `bin.sha.zip` — a ZIP containing `SHA256SUMS` for the full `bin.zip` archive and every file inside it.
+- `bin.zip` — small versioned index containing `manifest.json`.
+- `bin-windows-x86_64.zip` — Windows x64 executable and its channel-specific payload.
+- `bin-linux-x86_64.zip` — Linux x64 executable and its channel-specific payload.
+- `bin-macos-aarch64.zip` — macOS Apple Silicon executable and its channel-specific payload.
+- `bin.sha.zip` — `SHA256SUMS` for the index, each platform archive, and every file inside those archives.
 
-**Compact** carries the native executable but omits files declared as runtime dependencies. If its manifest declares any, the launcher downloads only those files from the matching Complete release. **Complete** carries the executable and all runtime files staged under `native/runtime/<target>/`.
+The Blender extension detects the current OS/CPU and downloads **only that platform's archive**. **Compact** contains that platform's executable but omits its declared sidecar dependencies. When needed, the launcher fetches those exact sidecars from the matching platform archive in the Complete release. **Complete** includes the executable and all runtime files staged for that platform. The other operating systems' binaries are not downloaded.
 
-The Blender extension pins the repository, version and both release tags in `better_character/native_release.json`. On launch it checks the managed install, downloads missing assets from those exact tags, checks GitHub's advertised asset digest when available, verifies the `bin.zip` SHA-256 and every embedded file hash from `bin.sha.zip`, validates the release manifest and platform target, and rejects unsafe archive paths before extraction.
+The Blender extension pins the repository, version and both release tags in `better_character/native_release.json`. On launch it checks the managed install, downloads the index, checksum list and selected platform archive from those exact tags, checks GitHub's advertised asset digest when available, verifies the index/platform archive hashes and every embedded file hash from `bin.sha.zip`, validates the release manifest and platform target, and rejects unsafe archive paths before extraction.
 
-To add a redistributable runtime file, place it under the matching `native/runtime/<target>/` directory. The packaging script includes it in Complete and lists it as a requirement in Compact. Do not bundle operating-system libraries, GPU drivers, credentials or user data.
+To add a redistributable runtime file, place it under the matching `native/runtime/<target>/` directory. The packaging script includes it in that platform's Complete archive and lists it as a requirement in the matching Compact archive. Do not bundle operating-system libraries, GPU drivers, credentials or user data.
 
-**Packaging note:** Linux Complete bundles the non-system shared libraries collected by CI; Compact downloads them only when needed. Windows and macOS currently need no additional sidecar files. Complete does not bundle host OS components such as glibc or graphics drivers.
+**Packaging note:** Linux Complete bundles the non-system shared libraries collected by CI; Linux Compact downloads them only when needed. Windows statically links the MSVC runtime, and macOS uses Apple system frameworks, so neither currently needs sidecar libraries. Complete does not bundle host OS components such as glibc or graphics drivers.
 
 ### Publishing both releases
 
-The **Native GPUI Companion** workflow builds the supported platform binaries on push/PR. To publish, run it manually with:
+The **Native GPUI Companion** workflow builds the supported platform binaries on push/PR and validates the actual Compact and Complete archives before publishing is allowed. To publish, run it manually with:
 
 1. A version matching `native/Cargo.toml` and `better_character/native_release.json`.
 2. `publish = true`.
 
-The workflow creates both channel releases and uploads `bin.zip` and `bin.sha.zip` to each.
+The workflow creates both channel releases, each with `bin.zip`, the three platform-specific archives, and `bin.sha.zip`.
 
 ## Blender installation
 
