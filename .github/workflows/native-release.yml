@@ -131,12 +131,46 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  validate-packages:
+    name: Validate Compact and Complete bundles
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build both distribution bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
+          cargo_version="$(python -c 'import re; s=open("native/Cargo.toml", encoding="utf-8").read(); m=re.search(r"(?ms)^\\[package\\].*?^version\\s*=\\s*\\"([^\\"]+)\\"", s); print(m.group(1) if m else "")')"
+          test "$version" = "$cargo_version"
+          for channel in compact complete; do
+            python native/tools/package_release.py \
+              --artifact-dir artifacts \
+              --native-root native \
+              --output-dir "dist/$channel" \
+              --version "$version" \
+              --channel "$channel"
+          done
+          python native/tools/verify_release_bundles.py --release-root dist --version "$version"
+
   publish:
     name: Publish ${{ matrix.channel }} release
     permissions:
       contents: write
     if: github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: build
+    needs: [build, validate-packages]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
