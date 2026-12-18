@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import shutil
 import tempfile
 import zipfile
@@ -75,7 +74,6 @@ def build_release(
             binary_destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(artifact, binary_destination)
 
-            source_runtime = native_root / "runtime" / target
             runtime_sources = _runtime_files(native_root / "runtime", target)
             runtime_members = [
                 path.relative_to(native_root).as_posix()
@@ -115,7 +113,15 @@ def build_release(
                     archive.write(path, path.relative_to(staging).as_posix())
 
     checksum_path = output_dir / "bin.sha.zip"
-    checksum_text = f"{sha256(bundle_path)}  bin.zip\n"
+    checksum_lines = [f"{sha256(bundle_path)}  bin.zip"]
+    with zipfile.ZipFile(bundle_path, "r") as bundle:
+        for info in sorted(bundle.infolist(), key=lambda item: item.filename):
+            if info.is_dir():
+                continue
+            digest = hashlib.sha256(bundle.read(info)).hexdigest()
+            checksum_lines.append(f"{digest}  {info.filename}")
+    checksum_text = "\n".join(checksum_lines) + "\n"
+
     with tempfile.TemporaryDirectory(prefix="better-character-checksum-") as temp:
         checksum_file = Path(temp) / "SHA256SUMS"
         checksum_file.write_text(checksum_text, encoding="utf-8")
