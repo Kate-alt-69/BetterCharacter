@@ -66,6 +66,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+          components: rustfmt
 
       - name: Cache Cargo
         uses: actions/cache@v4
@@ -80,7 +81,12 @@ jobs:
 
       - name: Test release packaging and launcher
         if: runner.os == 'Linux'
-        run: python -m unittest discover -s native/tests -v
+        run: |
+          python -m unittest discover -s native/tests -v
+          python build.py
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path native/Cargo.toml -- --check
 
       - name: Build native companion
         run: cargo build --manifest-path native/Cargo.toml --release --target ${{ matrix.target }}
