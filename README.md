@@ -70,11 +70,11 @@ Every native version has **two GitHub Releases**, with version-matched tags. For
 Each release contains exactly these required bundle assets:
 
 - `bin.zip` — executable(s), release manifest and, for Complete, staged runtime files.
-- `bin.sha.zip` — a ZIP containing `SHA256SUMS` for `bin.zip`.
+- `bin.sha.zip` — a ZIP containing `SHA256SUMS` for the full `bin.zip` archive and every file inside it.
 
 **Compact** carries the native executable but omits files declared as runtime dependencies. If its manifest declares any, the launcher downloads only those files from the matching Complete release. **Complete** carries the executable and all runtime files staged under `native/runtime/<target>/`.
 
-The Blender extension pins the repository, version and both release tags in `better_character/native_release.json`. On launch it checks the managed install, downloads missing assets from those exact tags, checks GitHub's advertised asset digest when available, verifies the `bin.zip` SHA-256 from `bin.sha.zip`, validates the release manifest and platform target, and rejects unsafe archive paths before extraction.
+The Blender extension pins the repository, version and both release tags in `better_character/native_release.json`. On launch it checks the managed install, downloads missing assets from those exact tags, checks GitHub's advertised asset digest when available, verifies the `bin.zip` SHA-256 and every embedded file hash from `bin.sha.zip`, validates the release manifest and platform target, and rejects unsafe archive paths before extraction.
 
 To add a redistributable runtime file, place it under the matching `native/runtime/<target>/` directory. The packaging script includes it in Complete and lists it as a requirement in Compact. Do not bundle operating-system libraries, GPU drivers, credentials or user data.
 
