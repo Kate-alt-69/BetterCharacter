@@ -51,7 +51,7 @@ jobs:
             executable: better-character.exe
           - target: x86_64-unknown-linux-gnu
             bundle_target: linux-x86_64
-            os: ubuntu-latest
+            os: ubuntu-22.04
             executable: better-character
           - target: aarch64-apple-darwin
             bundle_target: macos-aarch64
