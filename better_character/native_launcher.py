@@ -165,31 +165,31 @@ def _download_asset(asset, destination):
 
 def _asset_pair(release, assets, config, work_dir):
 	names = config["assets"]
-	bundle_name = names["binary_bundle"]
+	index_name = names["index_bundle"]
 	checksum_name = names["checksum_bundle"]
-	if bundle_name not in assets or checksum_name not in assets:
+	if index_name not in assets or checksum_name not in assets:
 		raise NativeLaunchError(
-			f"Release {release.get('tag_name')} must contain {bundle_name} and {checksum_name}"
+			f"Release {release.get('tag_name')} must contain {index_name} and {checksum_name}"
 		)
 
-	bundle_path = Path(work_dir) / bundle_name
+	index_path = Path(work_dir) / index_name
 	checksum_path = Path(work_dir) / checksum_name
-	_download_asset(assets[bundle_name], bundle_path)
+	_download_asset(assets[index_name], index_path)
 	_download_asset(assets[checksum_name], checksum_path)
-	_verify_bundle_checksum(bundle_path, checksum_path, names["checksum_member"])
-	return bundle_path
+	checksum_index = _verify_bundle_checksum(index_path, checksum_path, names["checksum_member"])
+	return index_path, checksum_index
 
 
-def _verify_bundle_checksum(bundle_path, checksum_path, checksum_member):
-	"""Verify the outer archive and the SHA-256 of every file inside it."""
+def _read_checksum_index(checksum_path, checksum_member):
 	try:
 		with zipfile.ZipFile(checksum_path, "r") as checksums:
 			raw = checksums.read(checksum_member).decode("utf-8")
 	except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
 		raise NativeLaunchError(f"Invalid checksum archive: {exc}") from exc
 
-	expected_bundle = None
-	member_hashes = {}
+	outer_hashes = {}
+	index_member_hashes = {}
+	asset_member_hashes = {}
 	for line in raw.splitlines():
 		parts = line.strip().split(None, 1)
 		if len(parts) != 2:
@@ -198,49 +198,187 @@ def _verify_bundle_checksum(bundle_path, checksum_path, checksum_member):
 		filename = parts[1].lstrip("*").strip()
 		if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
 			continue
-		if filename == "bin.zip":
-			expected_bundle = digest
-			continue
-		member = _safe_member_path(filename).as_posix()
-		if member in member_hashes:
-			raise NativeLaunchError(f"Duplicate SHA-256 entry for {member}")
-		member_hashes[member] = digest
 
-	if expected_bundle is None:
+		if "::" in filename:
+			asset_name, member_name = filename.split("::", 1)
+			if not asset_name.endswith(".zip"):
+				raise NativeLaunchError(f"Invalid platform checksum entry: {filename}")
+			member_name = _safe_member_path(member_name).as_posix()
+			members = asset_member_hashes.setdefault(asset_name, {})
+			if member_name in members:
+				raise NativeLaunchError(f"Duplicate SHA-256 entry for {filename}")
+			members[member_name] = digest
+		elif filename.endswith(".zip"):
+			if filename in outer_hashes:
+				raise NativeLaunchError(f"Duplicate SHA-256 entry for {filename}")
+			outer_hashes[filename] = digest
+		else:
+			member_name = _safe_member_path(filename).as_posix()
+			if member_name in index_member_hashes:
+				raise NativeLaunchError(f"Duplicate SHA-256 entry for {filename}")
+			index_member_hashes[member_name] = digest
+
+	if "bin.zip" not in outer_hashes:
 		raise NativeLaunchError("Checksum archive does not contain a valid SHA-256 for bin.zip")
+	return {
+		"outer": outer_hashes,
+		"index_members": index_member_hashes,
+		"asset_members": asset_member_hashes,
+	}
 
-	actual_bundle = _sha256_file(bundle_path)
-	if actual_bundle != expected_bundle:
+
+def _verify_bundle_checksum(index_path, checksum_path, checksum_member):
+	"""Verify the small index ZIP and return hashes for the platform assets."""
+	checksum_index = _read_checksum_index(checksum_path, checksum_member)
+	if _sha256_file(index_path) != checksum_index["outer"]["bin.zip"]:
 		raise NativeLaunchError("bin.zip SHA-256 verification failed")
 
 	try:
-		with zipfile.ZipFile(bundle_path, "r") as bundle:
+		with zipfile.ZipFile(index_path, "r") as index:
 			members = {}
-			for info in bundle.infolist():
+			for info in index.infolist():
 				if info.is_dir():
 					continue
 				if info.filename in members:
-					raise NativeLaunchError(
-						f"Binary archive contains a duplicate member: {info.filename}"
-					)
+					raise NativeLaunchError(f"Index archive contains a duplicate member: {info.filename}")
+				_safe_member_path(info.filename)
 				members[info.filename] = info
-			if set(member_hashes) != set(members):
-				missing = sorted(set(members) - set(member_hashes))
-				extra = sorted(set(member_hashes) - set(members))
+
+			if set(checksum_index["index_members"]) != set(members):
+				missing = sorted(set(members) - set(checksum_index["index_members"]))
+				extra = sorted(set(checksum_index["index_members"]) - set(members))
 				raise NativeLaunchError(
 					"Checksum archive does not exactly match bin.zip contents "
 					f"(missing: {missing}; unexpected: {extra})"
 				)
 			for filename, info in members.items():
-				_safe_member_path(filename)
-				actual = hashlib.sha256(bundle.read(info)).hexdigest()
-				if actual != member_hashes[filename]:
+				actual = hashlib.sha256(index.read(info)).hexdigest()
+				if actual != checksum_index["index_members"][filename]:
 					raise NativeLaunchError(f"SHA-256 verification failed for {filename}")
 	except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
-		raise NativeLaunchError(f"Invalid binary archive: {exc}") from exc
+		raise NativeLaunchError(f"Invalid release index archive: {exc}") from exc
 
-	return member_hashes
+	return checksum_index
 
+
+def _verify_platform_bundle(bundle_path, asset_name, checksum_index):
+	"""Verify the selected platform archive and all files inside it."""
+	expected_outer = checksum_index["outer"].get(asset_name)
+	if not expected_outer:
+		raise NativeLaunchError(f"Checksum archive is missing {asset_name}")
+	if _sha256_file(bundle_path) != expected_outer:
+		raise NativeLaunchError(f"{asset_name} SHA-256 verification failed")
+
+	expected_members = checksum_index["asset_members"].get(asset_name)
+	if expected_members is None:
+		raise NativeLaunchError(f"Checksum archive has no file hashes for {asset_name}")
+
+	try:
+		with zipfile.ZipFile(bundle_path, "r") as archive:
+			members = {}
+			for info in archive.infolist():
+				if info.is_dir():
+					continue
+				if info.filename in members:
+					raise NativeLaunchError(
+						f"{asset_name} contains a duplicate member: {info.filename}"
+					)
+				_safe_member_path(info.filename)
+				members[info.filename] = info
+
+			if set(expected_members) != set(members):
+				missing = sorted(set(members) - set(expected_members))
+				extra = sorted(set(expected_members) - set(members))
+				raise NativeLaunchError(
+					f"Checksum entries do not exactly match {asset_name} "
+					f"(missing: {missing}; unexpected: {extra})"
+				)
+			for filename, info in members.items():
+				actual = hashlib.sha256(archive.read(info)).hexdigest()
+				if actual != expected_members[filename]:
+					raise NativeLaunchError(
+						f"SHA-256 verification failed for {asset_name}::{filename}"
+					)
+	except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+		raise NativeLaunchError(f"Invalid platform archive {asset_name}: {exc}") from exc
+
+	return set(members)
+
+
+def _read_manifest(index_path, config, tag, channel, target):
+	try:
+		with zipfile.ZipFile(index_path, "r") as index:
+			member_name = config["assets"]["manifest_member"]
+			manifest = json.loads(index.read(member_name).decode("utf-8"))
+	except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as exc:
+		raise NativeLaunchError(f"Invalid native release manifest: {exc}") from exc
+
+	if manifest.get("format_version") != 2:
+		raise NativeLaunchError("Unsupported native release manifest format")
+	if manifest.get("version") != config["version"]:
+		raise NativeLaunchError("Native release version does not match the extension pin")
+	if manifest.get("release_tag") != tag or manifest.get("channel") != channel:
+		raise NativeLaunchError("Native release tag or channel does not match the requested release")
+
+	target_data = manifest.get("targets", {}).get(target)
+	if not isinstance(target_data, dict):
+		raise NativeLaunchError(f"Release {tag} does not include the {target} platform")
+
+	asset = target_data.get("asset")
+	expected_asset = config["assets"]["platform_bundle_pattern"].format(target=target)
+	binary = target_data.get("binary")
+	runtime = target_data.get("runtime", [])
+	if asset != expected_asset:
+		raise NativeLaunchError(f"Release manifest has an unexpected asset name for {target}")
+	if not isinstance(binary, str) or not isinstance(runtime, list):
+		raise NativeLaunchError("Native release manifest has an invalid target entry")
+	_safe_member_path(binary)
+	for item in runtime:
+		_safe_member_path(item)
+	return manifest, target_data
+
+
+def _extract_member(bundle_path, member_name, destination_root):
+	member = _safe_member_path(member_name)
+	destination_root = Path(destination_root).resolve()
+	destination = destination_root.joinpath(*member.parts)
+	resolved = destination.resolve()
+	if destination_root != resolved and destination_root not in resolved.parents:
+		raise NativeLaunchError(f"Archive path escaped installation directory: {member_name}")
+	destination.parent.mkdir(parents=True, exist_ok=True)
+
+	try:
+		with zipfile.ZipFile(bundle_path, "r") as bundle:
+			with bundle.open(member_name, "r") as source, open(destination, "wb") as output:
+				shutil.copyfileobj(source, output, _CHUNK_SIZE)
+	except (OSError, KeyError, zipfile.BadZipFile, RuntimeError) as exc:
+		raise NativeLaunchError(f"Could not extract {member_name}: {exc}") from exc
+	return destination
+
+
+def _download_and_verify(channel, tag, config, work_dir, target):
+	release, assets = _release_for_tag(tag)
+	index_path, checksum_index = _asset_pair(release, assets, config, work_dir)
+	manifest, target_data = _read_manifest(index_path, config, tag, channel, target)
+
+	asset_name = target_data["asset"]
+	if asset_name not in assets:
+		raise NativeLaunchError(f"Release {tag} is missing its {asset_name} platform asset")
+	platform_path = Path(work_dir) / asset_name
+	_download_asset(assets[asset_name], platform_path)
+	members = _verify_platform_bundle(platform_path, asset_name, checksum_index)
+
+	binary_member = target_data["binary"]
+	if binary_member not in members:
+		raise NativeLaunchError(f"{asset_name} does not contain its declared executable")
+	runtime_members = set(target_data.get("runtime", []))
+	if channel == "compact" and runtime_members & members:
+		raise NativeLaunchError(f"Compact {asset_name} unexpectedly contains runtime sidecars")
+	if channel == "complete" and not runtime_members.issubset(members):
+		missing = sorted(runtime_members - members)
+		raise NativeLaunchError(f"Complete {asset_name} is missing runtime files: {missing}")
+
+	return platform_path, manifest, target_data
 
 def _safe_member_path(name):
 	if not isinstance(name, str) or not name or "\x00" in name or "\\" in name:
@@ -349,7 +487,9 @@ def ensure_native_binary(distribution=None):
 	try:
 		work = staging / "downloads"
 		work.mkdir()
-		bundle_path, manifest, target_data = _download_and_verify(channel, tag, config, work, target)
+		platform_bundle, manifest, target_data = _download_and_verify(
+			channel, tag, config, work, target
+		)
 
 		binary_member = target_data["binary"]
 		if Path(binary_member).name != executable_name:
@@ -357,7 +497,7 @@ def ensure_native_binary(distribution=None):
 				f"Release binary name does not match this platform: expected {executable_name}"
 			)
 
-		_extract_member(bundle_path, binary_member, staging)
+		_extract_member(platform_bundle, binary_member, staging)
 		runtime_members = list(target_data.get("runtime", []))
 
 		if channel == "compact" and runtime_members:
@@ -368,17 +508,16 @@ def ensure_native_binary(distribution=None):
 				"complete", complete_tag, config, complete_work, target
 			)
 			available = set(complete_target.get("runtime", []))
-			missing = [item for item in runtime_members if item not in available]
-			if missing:
+			if available != set(runtime_members):
 				raise NativeLaunchError(
-					"Complete release is missing runtime files required by Compact: " + ", ".join(missing)
+					"Compact and Complete runtime requirements do not match for this platform"
 				)
 			for member in runtime_members:
 				_extract_member(complete_bundle, member, staging)
 
 		elif channel == "complete":
 			for member in runtime_members:
-				_extract_member(bundle_path, member, staging)
+				_extract_member(platform_bundle, member, staging)
 
 		staged_binary = staging.joinpath(*_safe_member_path(binary_member).parts)
 		if not staged_binary.is_file():
