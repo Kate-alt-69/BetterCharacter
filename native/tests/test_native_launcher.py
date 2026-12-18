@@ -33,11 +33,11 @@ class NativeLauncherTests(unittest.TestCase):
     def test_rejects_duplicate_zip_members_even_with_valid_outer_hash(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            bundle = root / "bin.zip"
-            with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            index = root / "bin.zip"
+            with zipfile.ZipFile(index, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("manifest.json", "{}")
                 archive.writestr("manifest.json", '{"duplicate":true}')
-            outer_hash = hashlib.sha256(bundle.read_bytes()).hexdigest()
+            outer_hash = hashlib.sha256(index.read_bytes()).hexdigest()
             checksum_zip = root / "bin.sha.zip"
             checksums = [
                 f"{outer_hash}  bin.zip",
@@ -46,45 +46,62 @@ class NativeLauncherTests(unittest.TestCase):
             with zipfile.ZipFile(checksum_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("SHA256SUMS", chr(10).join(checksums))
             with self.assertRaises(native_launcher.NativeLaunchError):
-                native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
+                native_launcher._verify_bundle_checksum(index, checksum_zip, "SHA256SUMS")
 
-    def test_verifies_outer_and_per_file_checksums(self):
+    def test_verifies_index_and_platform_asset_member_hashes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            bundle = root / "bin.zip"
+            index = root / "bin.zip"
+            asset_name = "bin-windows-x86_64.zip"
+            platform_bundle = root / asset_name
             member_name = "bin/windows-x86_64/better-character.exe"
 
-            def write_bundle(binary_payload):
-                with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as release:
-                    release.writestr("manifest.json", "{}")
-                    release.writestr(member_name, binary_payload)
+            with zipfile.ZipFile(index, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("manifest.json", '{"format_version":2}')
+
+            def write_platform(binary_payload):
+                with zipfile.ZipFile(platform_bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr(member_name, binary_payload)
 
             def write_checksums(member_hash):
-                outer_hash = hashlib.sha256(bundle.read_bytes()).hexdigest()
-                checksum_zip = root / "bin.sha.zip"
                 lines = [
-                    f"{outer_hash}  bin.zip",
-                    f"{member_hash}  {member_name}",
-                    f"{hashlib.sha256(b'{}').hexdigest()}  manifest.json",
+                    f"{hashlib.sha256(index.read_bytes()).hexdigest()}  bin.zip",
+                    f"{hashlib.sha256(b'{\"format_version\":2}').hexdigest()}  manifest.json",
+                    f"{hashlib.sha256(platform_bundle.read_bytes()).hexdigest()}  {asset_name}",
+                    f"{member_hash}  {asset_name}::{member_name}",
                 ]
+                checksum_zip = root / "bin.sha.zip"
                 with zipfile.ZipFile(checksum_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                     archive.writestr("SHA256SUMS", chr(10).join(lines))
                 return checksum_zip
 
             binary_payload = b"release payload"
-            write_bundle(binary_payload)
+            write_platform(binary_payload)
             checksum_zip = write_checksums(hashlib.sha256(binary_payload).hexdigest())
-            native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
+            checksum_index = native_launcher._verify_bundle_checksum(
+                index, checksum_zip, "SHA256SUMS"
+            )
+            members = native_launcher._verify_platform_bundle(
+                platform_bundle, asset_name, checksum_index
+            )
+            self.assertIn(member_name, members)
 
-            # Even when an altered ZIP has a matching outer hash, its member hash must fail.
-            write_bundle(b"tampered binary")
+            # Re-hash the outer archive while keeping its member digest stale.
+            write_platform(b"tampered binary")
             checksum_zip = write_checksums(hashlib.sha256(binary_payload).hexdigest())
+            checksum_index = native_launcher._verify_bundle_checksum(
+                index, checksum_zip, "SHA256SUMS"
+            )
             with self.assertRaises(native_launcher.NativeLaunchError):
-                native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
+                native_launcher._verify_platform_bundle(
+                    platform_bundle, asset_name, checksum_index
+                )
 
-            bundle.write_bytes(b"not a ZIP")
+            platform_bundle.write_bytes(b"not a ZIP")
             with self.assertRaises(native_launcher.NativeLaunchError):
-                native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
+                native_launcher._verify_platform_bundle(
+                    platform_bundle, asset_name, checksum_index
+                )
 
     def test_rejects_unknown_ui_before_install(self):
         with self.assertRaises(native_launcher.NativeLaunchError):
