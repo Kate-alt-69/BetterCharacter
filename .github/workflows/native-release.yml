@@ -5,7 +5,10 @@ on:
     branches: [master]
     paths:
       - "native/**"
+      - "better_character/**"
       - "better_character/native_release.json"
+      - "README.md"
+      - "build.py"
       - ".github/workflows/native-release.yml"
   pull_request:
     paths:
@@ -27,6 +30,10 @@ on:
 
 permissions:
   contents: write
+
+env:
+  # The BetterCharacter repository uses SHA-256 Git object IDs.
+  GIT_DEFAULT_HASH: sha256
 
 jobs:
   build:
