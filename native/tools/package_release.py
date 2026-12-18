@@ -75,7 +75,6 @@ def build_release(
             shutil.copy2(artifact, binary_destination)
 
             target_artifact_root = artifact_dir / f"native-{target}"
-            runtime_root = target_artifact_root / "runtime"
             runtime_sources = _runtime_files(artifact_dir, f"native-{target}/runtime")
             runtime_members = [
                 path.relative_to(target_artifact_root).as_posix()
