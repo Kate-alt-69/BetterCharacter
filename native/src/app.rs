@@ -1,6 +1,6 @@
 use gpui::{
     App, Bounds, Context, IntoElement, Render, SharedString, Window, WindowBounds, WindowOptions,
-    div, prelude::*, px, rgb, size,
+    div, prelude::*, px, rgb, size, TaskExt,
 };
 use gpui_platform::application;
 use std::rc::Rc;
@@ -1036,7 +1036,7 @@ pub fn run(mode: UiMode) {
             },
             |_, cx| cx.new(|_| BetterCharacterApp::new(mode)),
         )
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }
