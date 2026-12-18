@@ -181,27 +181,61 @@ def _asset_pair(release, assets, config, work_dir):
 
 
 def _verify_bundle_checksum(bundle_path, checksum_path, checksum_member):
+	"""Verify the outer archive and the SHA-256 of every file inside it."""
 	try:
 		with zipfile.ZipFile(checksum_path, "r") as checksums:
 			raw = checksums.read(checksum_member).decode("utf-8")
 	except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
 		raise NativeLaunchError(f"Invalid checksum archive: {exc}") from exc
 
-	expected = None
+	expected_bundle = None
+	member_hashes = {}
 	for line in raw.splitlines():
 		parts = line.strip().split(None, 1)
 		if len(parts) != 2:
 			continue
+		digest = parts[0].lower()
 		filename = parts[1].lstrip("*").strip()
+		if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+			continue
 		if filename == "bin.zip":
-			expected = parts[0].lower()
-			break
-	if not expected or len(expected) != 64:
+			expected_bundle = digest
+			continue
+		member = _safe_member_path(filename).as_posix()
+		if member in member_hashes:
+			raise NativeLaunchError(f"Duplicate SHA-256 entry for {member}")
+		member_hashes[member] = digest
+
+	if expected_bundle is None:
 		raise NativeLaunchError("Checksum archive does not contain a valid SHA-256 for bin.zip")
 
-	actual = _sha256_file(bundle_path)
-	if actual != expected:
+	actual_bundle = _sha256_file(bundle_path)
+	if actual_bundle != expected_bundle:
 		raise NativeLaunchError("bin.zip SHA-256 verification failed")
+
+	try:
+		with zipfile.ZipFile(bundle_path, "r") as bundle:
+			members = {
+				info.filename: info
+				for info in bundle.infolist()
+				if not info.is_dir()
+			}
+			if set(member_hashes) != set(members):
+				missing = sorted(set(members) - set(member_hashes))
+				extra = sorted(set(member_hashes) - set(members))
+				raise NativeLaunchError(
+					"Checksum archive does not exactly match bin.zip contents "
+					f"(missing: {missing}; unexpected: {extra})"
+				)
+			for filename, info in members.items():
+				_safe_member_path(filename)
+				actual = hashlib.sha256(bundle.read(info)).hexdigest()
+				if actual != member_hashes[filename]:
+					raise NativeLaunchError(f"SHA-256 verification failed for {filename}")
+	except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+		raise NativeLaunchError(f"Invalid binary archive: {exc}") from exc
+
+	return member_hashes
 
 
 def _safe_member_path(name):
