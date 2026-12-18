@@ -40,6 +40,10 @@ class NativeLauncherTests(unittest.TestCase):
             with self.assertRaises(native_launcher.NativeLaunchError):
                 native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
 
+    def test_rejects_unknown_ui_before_install(self):
+        with self.assertRaises(native_launcher.NativeLaunchError):
+            native_launcher.launch_native_ui("not-a-real-ui", "compact")
+
     def test_release_config_pins_both_distribution_tags(self):
         config = native_launcher._read_config()
         self.assertEqual(config["default_channel"], "compact")
