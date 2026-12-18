@@ -58,7 +58,9 @@ The release build currently targets:
 | Linux x64 | `x86_64-unknown-linux-gnu` |
 | macOS Apple Silicon | `aarch64-apple-darwin` |
 
-Linux builds use the native GPUI backend and still require the host's graphics driver and appropriate X11/Wayland system libraries. These OS-owned components are not copied from a developer machine into the Complete bundle.
+Linux builds use the native GPUI backend and are built on Ubuntu 22.04 (glibc 2.35) as a compatibility baseline. The workflow collects non-system X11/xkb runtime libraries and their package copyright notices into the Complete bundle and sets a relative RPATH. Compact downloads those exact sidecars from the matching Complete release.
+
+Linux still requires glibc 2.35 or newer, the ELF loader, a working X11 or Wayland session, and compatible host graphics drivers. glibc, the loader, EGL/OpenGL/Vulkan drivers and other OS graphics components are deliberately not bundled. Windows statically links the MSVC C runtime; macOS uses Apple system frameworks.
 
 ## Compact and Complete releases
 
@@ -78,7 +80,7 @@ The Blender extension pins the repository, version and both release tags in `bet
 
 To add a redistributable runtime file, place it under the matching `native/runtime/<target>/` directory. The packaging script includes it in Complete and lists it as a requirement in Compact. Do not bundle operating-system libraries, GPU drivers, credentials or user data.
 
-**Current packaging note:** no sidecar runtime files have been added yet. The two release formats and download behavior are in place, but their archive sizes will remain similar until the project has additional runtime payloads to ship. Complete does not pretend to bundle the host OS's graphics stack.
+**Packaging note:** Linux Complete bundles the non-system shared libraries collected by CI; Compact downloads them only when needed. Windows and macOS currently need no additional sidecar files. Complete does not bundle host OS components such as glibc or graphics drivers.
 
 ### Publishing both releases
 
