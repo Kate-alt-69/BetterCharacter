@@ -20,377 +20,377 @@ _CHUNK_SIZE = 1024 * 1024
 
 
 class NativeLaunchError(RuntimeError):
-    """A release, verification, installation, or launch operation failed."""
+	"""A release, verification, installation, or launch operation failed."""
 
 
 def _read_config():
-    path = Path(__file__).with_name("native_release.json")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise NativeLaunchError(f"Could not read native release configuration: {exc}") from exc
-    if data.get("schema_version") != 1:
-        raise NativeLaunchError("Unsupported native release configuration version")
-    if data.get("repository") != _REPOSITORY:
-        raise NativeLaunchError("Native release repository does not match the built-in repository")
-    return data
+	path = Path(__file__).with_name("native_release.json")
+	try:
+		data = json.loads(path.read_text(encoding="utf-8"))
+	except (OSError, json.JSONDecodeError) as exc:
+		raise NativeLaunchError(f"Could not read native release configuration: {exc}") from exc
+	if data.get("schema_version") != 1:
+		raise NativeLaunchError("Unsupported native release configuration version")
+	if data.get("repository") != _REPOSITORY:
+		raise NativeLaunchError("Native release repository does not match the built-in repository")
+	return data
 
 
 def _target_name():
-    machine = platform.machine().lower()
-    if machine in {"amd64", "x86_64"}:
-        arch = "x86_64"
-    elif machine in {"arm64", "aarch64"}:
-        arch = "aarch64"
-    else:
-        raise NativeLaunchError(f"Unsupported CPU architecture: {machine}")
+	machine = platform.machine().lower()
+	if machine in {"amd64", "x86_64"}:
+		arch = "x86_64"
+	elif machine in {"arm64", "aarch64"}:
+		arch = "aarch64"
+	else:
+		raise NativeLaunchError(f"Unsupported CPU architecture: {machine}")
 
-    if sys.platform == "win32":
-        if arch != "x86_64":
-            raise NativeLaunchError("The native companion currently supports Windows x86_64 only")
-        return "windows-x86_64"
-    if sys.platform.startswith("linux"):
-        if arch != "x86_64":
-            raise NativeLaunchError("The native companion currently supports Linux x86_64 only")
-        return "linux-x86_64"
-    if sys.platform == "darwin":
-        if arch != "aarch64":
-            raise NativeLaunchError("The native companion currently supports macOS Apple Silicon only")
-        return "macos-aarch64"
-    raise NativeLaunchError(f"Unsupported operating system: {sys.platform}")
+	if sys.platform == "win32":
+		if arch != "x86_64":
+			raise NativeLaunchError("The native companion currently supports Windows x86_64 only")
+		return "windows-x86_64"
+	if sys.platform.startswith("linux"):
+		if arch != "x86_64":
+			raise NativeLaunchError("The native companion currently supports Linux x86_64 only")
+		return "linux-x86_64"
+	if sys.platform == "darwin":
+		if arch != "aarch64":
+			raise NativeLaunchError("The native companion currently supports macOS Apple Silicon only")
+		return "macos-aarch64"
+	raise NativeLaunchError(f"Unsupported operating system: {sys.platform}")
 
 
 def _executable_name():
-    return "better-character.exe" if sys.platform == "win32" else "better-character"
+	return "better-character.exe" if sys.platform == "win32" else "better-character"
 
 
 def _install_root():
-    try:
-        import bpy
-        base = bpy.utils.user_resource(
-            "CONFIG",
-            path=os.path.join("better_character", "native"),
-            create=True,
-        )
-    except Exception as exc:
-        raise NativeLaunchError(f"Could not locate Blender's user configuration directory: {exc}") from exc
-    if not base:
-        raise NativeLaunchError("Blender did not provide a writable user configuration directory")
-    root = Path(base).expanduser().resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+	try:
+		import bpy
+		base = bpy.utils.user_resource(
+			"CONFIG",
+			path=os.path.join("better_character", "native"),
+			create=True,
+		)
+	except Exception as exc:
+		raise NativeLaunchError(f"Could not locate Blender's user configuration directory: {exc}") from exc
+	if not base:
+		raise NativeLaunchError("Blender did not provide a writable user configuration directory")
+	root = Path(base).expanduser().resolve()
+	root.mkdir(parents=True, exist_ok=True)
+	return root
 
 
 def _request(url, accept="application/vnd.github+json"):
-    try:
-        import bpy
-        if not getattr(bpy.app, "online_access", True):
-            raise NativeLaunchError(
-                "Blender Online Access is disabled. Enable it in Preferences to download the native companion."
-            )
-    except ImportError:
-        pass
+	try:
+		import bpy
+		if not getattr(bpy.app, "online_access", True):
+			raise NativeLaunchError(
+				"Blender Online Access is disabled. Enable it in Preferences to download the native companion."
+			)
+	except ImportError:
+		pass
 
-    if not url.startswith("https://api.github.com/") and not url.startswith(
-        "https://github.com/" + _REPOSITORY + "/releases/download/"
-    ):
-        raise NativeLaunchError("Refusing to contact an unexpected download host")
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Accept": accept,
-            "User-Agent": _USER_AGENT,
-            "X-GitHub-Api-Version": "2026-03-10",
-        },
-    )
-    try:
-        return urllib.request.urlopen(request, timeout=45)
-    except Exception as exc:
-        raise NativeLaunchError(f"Network request failed: {exc}") from exc
+	if not url.startswith("https://api.github.com/") and not url.startswith(
+		"https://github.com/" + _REPOSITORY + "/releases/download/"
+	):
+		raise NativeLaunchError("Refusing to contact an unexpected download host")
+	request = urllib.request.Request(
+		url,
+		headers={
+			"Accept": accept,
+			"User-Agent": _USER_AGENT,
+			"X-GitHub-Api-Version": "2026-03-10",
+		},
+	)
+	try:
+		return urllib.request.urlopen(request, timeout=45)
+	except Exception as exc:
+		raise NativeLaunchError(f"Network request failed: {exc}") from exc
 
 
 def _release_for_tag(tag):
-    url = f"{_API_ROOT}/releases/tags/{tag}"
-    with _request(url) as response:
-        data = json.loads(response.read().decode("utf-8"))
-    if data.get("tag_name") != tag:
-        raise NativeLaunchError(f"GitHub returned a different release tag for {tag}")
-    assets = {asset.get("name"): asset for asset in data.get("assets", [])}
-    return data, assets
+	url = f"{_API_ROOT}/releases/tags/{tag}"
+	with _request(url) as response:
+		data = json.loads(response.read().decode("utf-8"))
+	if data.get("tag_name") != tag:
+		raise NativeLaunchError(f"GitHub returned a different release tag for {tag}")
+	assets = {asset.get("name"): asset for asset in data.get("assets", [])}
+	return data, assets
 
 
 def _sha256_file(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        while True:
-            chunk = handle.read(_CHUNK_SIZE)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
+	digest = hashlib.sha256()
+	with open(path, "rb") as handle:
+		while True:
+			chunk = handle.read(_CHUNK_SIZE)
+			if not chunk:
+				break
+			digest.update(chunk)
+	return digest.hexdigest()
 
 
 def _download_asset(asset, destination):
-    url = asset.get("browser_download_url", "")
-    if not url.startswith("https://github.com/" + _REPOSITORY + "/releases/download/"):
-        raise NativeLaunchError("Release asset has an unexpected download URL")
+	url = asset.get("browser_download_url", "")
+	if not url.startswith("https://github.com/" + _REPOSITORY + "/releases/download/"):
+		raise NativeLaunchError("Release asset has an unexpected download URL")
 
-    destination = Path(destination)
-    temporary = destination.with_suffix(destination.suffix + ".part")
-    digest = hashlib.sha256()
-    try:
-        with _request(url, accept="application/octet-stream") as response, open(temporary, "wb") as output:
-            while True:
-                chunk = response.read(_CHUNK_SIZE)
-                if not chunk:
-                    break
-                output.write(chunk)
-                digest.update(chunk)
-        actual = digest.hexdigest()
-        advertised = asset.get("digest")
-        if isinstance(advertised, str) and advertised.startswith("sha256:"):
-            expected = advertised.split(":", 1)[1].lower()
-            if actual != expected:
-                raise NativeLaunchError(f"GitHub asset digest mismatch for {asset.get('name')}")
-        os.replace(temporary, destination)
-        return actual
-    except Exception:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+	destination = Path(destination)
+	temporary = destination.with_suffix(destination.suffix + ".part")
+	digest = hashlib.sha256()
+	try:
+		with _request(url, accept="application/octet-stream") as response, open(temporary, "wb") as output:
+			while True:
+				chunk = response.read(_CHUNK_SIZE)
+				if not chunk:
+					break
+				output.write(chunk)
+				digest.update(chunk)
+		actual = digest.hexdigest()
+		advertised = asset.get("digest")
+		if isinstance(advertised, str) and advertised.startswith("sha256:"):
+			expected = advertised.split(":", 1)[1].lower()
+			if actual != expected:
+				raise NativeLaunchError(f"GitHub asset digest mismatch for {asset.get('name')}")
+		os.replace(temporary, destination)
+		return actual
+	except Exception:
+		try:
+			temporary.unlink(missing_ok=True)
+		except OSError:
+			pass
+		raise
 
 
 def _asset_pair(release, assets, config, work_dir):
-    names = config["assets"]
-    bundle_name = names["binary_bundle"]
-    checksum_name = names["checksum_bundle"]
-    if bundle_name not in assets or checksum_name not in assets:
-        raise NativeLaunchError(
-            f"Release {release.get('tag_name')} must contain {bundle_name} and {checksum_name}"
-        )
+	names = config["assets"]
+	bundle_name = names["binary_bundle"]
+	checksum_name = names["checksum_bundle"]
+	if bundle_name not in assets or checksum_name not in assets:
+		raise NativeLaunchError(
+			f"Release {release.get('tag_name')} must contain {bundle_name} and {checksum_name}"
+		)
 
-    bundle_path = Path(work_dir) / bundle_name
-    checksum_path = Path(work_dir) / checksum_name
-    _download_asset(assets[bundle_name], bundle_path)
-    _download_asset(assets[checksum_name], checksum_path)
-    _verify_bundle_checksum(bundle_path, checksum_path, names["checksum_member"])
-    return bundle_path
+	bundle_path = Path(work_dir) / bundle_name
+	checksum_path = Path(work_dir) / checksum_name
+	_download_asset(assets[bundle_name], bundle_path)
+	_download_asset(assets[checksum_name], checksum_path)
+	_verify_bundle_checksum(bundle_path, checksum_path, names["checksum_member"])
+	return bundle_path
 
 
 def _verify_bundle_checksum(bundle_path, checksum_path, checksum_member):
-    try:
-        with zipfile.ZipFile(checksum_path, "r") as checksums:
-            raw = checksums.read(checksum_member).decode("utf-8")
-    except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
-        raise NativeLaunchError(f"Invalid checksum archive: {exc}") from exc
+	try:
+		with zipfile.ZipFile(checksum_path, "r") as checksums:
+			raw = checksums.read(checksum_member).decode("utf-8")
+	except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+		raise NativeLaunchError(f"Invalid checksum archive: {exc}") from exc
 
-    expected = None
-    for line in raw.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) != 2:
-            continue
-        filename = parts[1].lstrip("*").strip()
-        if filename == "bin.zip":
-            expected = parts[0].lower()
-            break
-    if not expected or len(expected) != 64:
-        raise NativeLaunchError("Checksum archive does not contain a valid SHA-256 for bin.zip")
+	expected = None
+	for line in raw.splitlines():
+		parts = line.strip().split(None, 1)
+		if len(parts) != 2:
+			continue
+		filename = parts[1].lstrip("*").strip()
+		if filename == "bin.zip":
+			expected = parts[0].lower()
+			break
+	if not expected or len(expected) != 64:
+		raise NativeLaunchError("Checksum archive does not contain a valid SHA-256 for bin.zip")
 
-    actual = _sha256_file(bundle_path)
-    if actual != expected:
-        raise NativeLaunchError("bin.zip SHA-256 verification failed")
+	actual = _sha256_file(bundle_path)
+	if actual != expected:
+		raise NativeLaunchError("bin.zip SHA-256 verification failed")
 
 
 def _safe_member_path(name):
-    if not isinstance(name, str) or not name or "\x00" in name or "\\" in name:
-        raise NativeLaunchError("Release archive contains an invalid path")
-    member = PurePosixPath(name)
-    if member.is_absolute() or any(part in {"", ".", ".."} for part in member.parts):
-        raise NativeLaunchError(f"Release archive contains an unsafe path: {name}")
-    if member.parts and ":" in member.parts[0]:
-        raise NativeLaunchError(f"Release archive contains a drive-qualified path: {name}")
-    return member
+	if not isinstance(name, str) or not name or "\x00" in name or "\\" in name:
+		raise NativeLaunchError("Release archive contains an invalid path")
+	member = PurePosixPath(name)
+	if member.is_absolute() or any(part in {"", ".", ".."} for part in member.parts):
+		raise NativeLaunchError(f"Release archive contains an unsafe path: {name}")
+	if member.parts and ":" in member.parts[0]:
+		raise NativeLaunchError(f"Release archive contains a drive-qualified path: {name}")
+	return member
 
 
 def _read_manifest(bundle_path, config, tag, channel, target):
-    try:
-        with zipfile.ZipFile(bundle_path, "r") as bundle:
-            member_name = config["assets"]["manifest_member"]
-            manifest = json.loads(bundle.read(member_name).decode("utf-8"))
-    except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise NativeLaunchError(f"Invalid native binary manifest: {exc}") from exc
+	try:
+		with zipfile.ZipFile(bundle_path, "r") as bundle:
+			member_name = config["assets"]["manifest_member"]
+			manifest = json.loads(bundle.read(member_name).decode("utf-8"))
+	except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as exc:
+		raise NativeLaunchError(f"Invalid native binary manifest: {exc}") from exc
 
-    if manifest.get("format_version") != 1:
-        raise NativeLaunchError("Unsupported native binary bundle format")
-    if manifest.get("version") != config["version"]:
-        raise NativeLaunchError("Native binary bundle version does not match the extension pin")
-    if manifest.get("release_tag") != tag or manifest.get("channel") != channel:
-        raise NativeLaunchError("Native binary bundle tag or channel does not match the requested release")
-    target_data = manifest.get("targets", {}).get(target)
-    if not isinstance(target_data, dict):
-        raise NativeLaunchError(f"Release {tag} does not include the {target} platform")
-    binary = target_data.get("binary")
-    runtime = target_data.get("runtime", [])
-    if not isinstance(binary, str) or not isinstance(runtime, list):
-        raise NativeLaunchError("Native binary manifest has an invalid target entry")
-    _safe_member_path(binary)
-    for item in runtime:
-        _safe_member_path(item)
-    return manifest, target_data
+	if manifest.get("format_version") != 1:
+		raise NativeLaunchError("Unsupported native binary bundle format")
+	if manifest.get("version") != config["version"]:
+		raise NativeLaunchError("Native binary bundle version does not match the extension pin")
+	if manifest.get("release_tag") != tag or manifest.get("channel") != channel:
+		raise NativeLaunchError("Native binary bundle tag or channel does not match the requested release")
+	target_data = manifest.get("targets", {}).get(target)
+	if not isinstance(target_data, dict):
+		raise NativeLaunchError(f"Release {tag} does not include the {target} platform")
+	binary = target_data.get("binary")
+	runtime = target_data.get("runtime", [])
+	if not isinstance(binary, str) or not isinstance(runtime, list):
+		raise NativeLaunchError("Native binary manifest has an invalid target entry")
+	_safe_member_path(binary)
+	for item in runtime:
+		_safe_member_path(item)
+	return manifest, target_data
 
 
 def _extract_member(bundle_path, member_name, destination_root):
-    member = _safe_member_path(member_name)
-    destination_root = Path(destination_root).resolve()
-    destination = destination_root.joinpath(*member.parts)
-    resolved = destination.resolve()
-    if destination_root != resolved and destination_root not in resolved.parents:
-        raise NativeLaunchError(f"Archive path escaped installation directory: {member_name}")
-    destination.parent.mkdir(parents=True, exist_ok=True)
+	member = _safe_member_path(member_name)
+	destination_root = Path(destination_root).resolve()
+	destination = destination_root.joinpath(*member.parts)
+	resolved = destination.resolve()
+	if destination_root != resolved and destination_root not in resolved.parents:
+		raise NativeLaunchError(f"Archive path escaped installation directory: {member_name}")
+	destination.parent.mkdir(parents=True, exist_ok=True)
 
-    try:
-        with zipfile.ZipFile(bundle_path, "r") as bundle:
-            with bundle.open(member_name, "r") as source, open(destination, "wb") as output:
-                shutil.copyfileobj(source, output, _CHUNK_SIZE)
-    except (OSError, KeyError, zipfile.BadZipFile, RuntimeError) as exc:
-        raise NativeLaunchError(f"Could not extract {member_name}: {exc}") from exc
-    return destination
+	try:
+		with zipfile.ZipFile(bundle_path, "r") as bundle:
+			with bundle.open(member_name, "r") as source, open(destination, "wb") as output:
+				shutil.copyfileobj(source, output, _CHUNK_SIZE)
+	except (OSError, KeyError, zipfile.BadZipFile, RuntimeError) as exc:
+		raise NativeLaunchError(f"Could not extract {member_name}: {exc}") from exc
+	return destination
 
 
 def _download_and_verify(channel, tag, config, work_dir, target):
-    release, assets = _release_for_tag(tag)
-    bundle_path = _asset_pair(release, assets, config, work_dir)
-    manifest, target_data = _read_manifest(bundle_path, config, tag, channel, target)
-    return bundle_path, manifest, target_data
+	release, assets = _release_for_tag(tag)
+	bundle_path = _asset_pair(release, assets, config, work_dir)
+	manifest, target_data = _read_manifest(bundle_path, config, tag, channel, target)
+	return bundle_path, manifest, target_data
 
 
 def _valid_existing_install(install_dir, version, channel, target, executable_name):
-    marker = install_dir / "installed.json"
-    binary = install_dir / "bin" / target / executable_name
-    try:
-        data = json.loads(marker.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if data.get("version") != version or data.get("channel") != channel or data.get("target") != target:
-        return None
-    if not binary.is_file() or _sha256_file(binary) != data.get("binary_sha256"):
-        return None
-    runtime_hashes = data.get("runtime_sha256", {})
-    for relative in data.get("runtime", []):
-        path = install_dir.joinpath(*_safe_member_path(relative).parts)
-        if not path.is_file() or _sha256_file(path) != runtime_hashes.get(relative):
-            return None
-    return binary
+	marker = install_dir / "installed.json"
+	binary = install_dir / "bin" / target / executable_name
+	try:
+		data = json.loads(marker.read_text(encoding="utf-8"))
+	except (OSError, json.JSONDecodeError):
+		return None
+	if data.get("version") != version or data.get("channel") != channel or data.get("target") != target:
+		return None
+	if not binary.is_file() or _sha256_file(binary) != data.get("binary_sha256"):
+		return None
+	runtime_hashes = data.get("runtime_sha256", {})
+	for relative in data.get("runtime", []):
+		path = install_dir.joinpath(*_safe_member_path(relative).parts)
+		if not path.is_file() or _sha256_file(path) != runtime_hashes.get(relative):
+			return None
+	return binary
 
 
 def ensure_native_binary(distribution=None):
-    """Install the pinned Compact or Complete release and return its executable path."""
-    config = _read_config()
-    channel = (distribution or config.get("default_channel", "compact")).lower()
-    if channel not in {"compact", "complete"}:
-        raise NativeLaunchError(f"Unknown native distribution: {channel}")
+	"""Install the pinned Compact or Complete release and return its executable path."""
+	config = _read_config()
+	channel = (distribution or config.get("default_channel", "compact")).lower()
+	if channel not in {"compact", "complete"}:
+		raise NativeLaunchError(f"Unknown native distribution: {channel}")
 
-    target = _target_name()
-    executable_name = _executable_name()
-    tag = config["channels"][channel]["tag"]
-    root = _install_root()
-    install_dir = root / config["version"] / channel / target
+	target = _target_name()
+	executable_name = _executable_name()
+	tag = config["channels"][channel]["tag"]
+	root = _install_root()
+	install_dir = root / config["version"] / channel / target
 
-    existing = _valid_existing_install(install_dir, config["version"], channel, target, executable_name)
-    if existing is not None:
-        return existing
+	existing = _valid_existing_install(install_dir, config["version"], channel, target, executable_name)
+	if existing is not None:
+		return existing
 
-    staging = Path(tempfile.mkdtemp(prefix=".better-character-", dir=str(root)))
-    try:
-        work = staging / "downloads"
-        work.mkdir()
-        bundle_path, manifest, target_data = _download_and_verify(channel, tag, config, work, target)
+	staging = Path(tempfile.mkdtemp(prefix=".better-character-", dir=str(root)))
+	try:
+		work = staging / "downloads"
+		work.mkdir()
+		bundle_path, manifest, target_data = _download_and_verify(channel, tag, config, work, target)
 
-        binary_member = target_data["binary"]
-        if Path(binary_member).name != executable_name:
-            raise NativeLaunchError(
-                f"Release binary name does not match this platform: expected {executable_name}"
-            )
+		binary_member = target_data["binary"]
+		if Path(binary_member).name != executable_name:
+			raise NativeLaunchError(
+				f"Release binary name does not match this platform: expected {executable_name}"
+			)
 
-        _extract_member(bundle_path, binary_member, staging)
-        runtime_members = list(target_data.get("runtime", []))
+		_extract_member(bundle_path, binary_member, staging)
+		runtime_members = list(target_data.get("runtime", []))
 
-        if channel == "compact" and runtime_members:
-            complete_tag = config["channels"]["complete"]["tag"]
-            complete_work = staging / "complete-download"
-            complete_work.mkdir()
-            complete_bundle, complete_manifest, complete_target = _download_and_verify(
-                "complete", complete_tag, config, complete_work, target
-            )
-            available = set(complete_target.get("runtime", []))
-            missing = [item for item in runtime_members if item not in available]
-            if missing:
-                raise NativeLaunchError(
-                    "Complete release is missing runtime files required by Compact: " + ", ".join(missing)
-                )
-            for member in runtime_members:
-                _extract_member(complete_bundle, member, staging)
+		if channel == "compact" and runtime_members:
+			complete_tag = config["channels"]["complete"]["tag"]
+			complete_work = staging / "complete-download"
+			complete_work.mkdir()
+			complete_bundle, complete_manifest, complete_target = _download_and_verify(
+				"complete", complete_tag, config, complete_work, target
+			)
+			available = set(complete_target.get("runtime", []))
+			missing = [item for item in runtime_members if item not in available]
+			if missing:
+				raise NativeLaunchError(
+					"Complete release is missing runtime files required by Compact: " + ", ".join(missing)
+				)
+			for member in runtime_members:
+				_extract_member(complete_bundle, member, staging)
 
-        elif channel == "complete":
-            for member in runtime_members:
-                _extract_member(bundle_path, member, staging)
+		elif channel == "complete":
+			for member in runtime_members:
+				_extract_member(bundle_path, member, staging)
 
-        staged_binary = staging.joinpath(*_safe_member_path(binary_member).parts)
-        if not staged_binary.is_file():
-            raise NativeLaunchError("The downloaded bundle did not contain its declared executable")
+		staged_binary = staging.joinpath(*_safe_member_path(binary_member).parts)
+		if not staged_binary.is_file():
+			raise NativeLaunchError("The downloaded bundle did not contain its declared executable")
 
-        runtime_hashes = {}
-        for relative in runtime_members:
-            runtime_path = staging.joinpath(*_safe_member_path(relative).parts)
-            runtime_hashes[relative] = _sha256_file(runtime_path)
+		runtime_hashes = {}
+		for relative in runtime_members:
+			runtime_path = staging.joinpath(*_safe_member_path(relative).parts)
+			runtime_hashes[relative] = _sha256_file(runtime_path)
 
-        marker_data = {
-            "version": config["version"],
-            "channel": channel,
-            "release_tag": tag,
-            "target": target,
-            "binary": binary_member,
-            "binary_sha256": _sha256_file(staged_binary),
-            "runtime": runtime_members,
-            "runtime_sha256": runtime_hashes,
-        }
-        (staging / "installed.json").write_text(
-            json.dumps(marker_data, indent=2) + "\n",
-            encoding="utf-8",
-        )
+		marker_data = {
+			"version": config["version"],
+			"channel": channel,
+			"release_tag": tag,
+			"target": target,
+			"binary": binary_member,
+			"binary_sha256": _sha256_file(staged_binary),
+			"runtime": runtime_members,
+			"runtime_sha256": runtime_hashes,
+		}
+		(staging / "installed.json").write_text(
+			json.dumps(marker_data, indent=2) + "\n",
+			encoding="utf-8",
+		)
 
-        # Downloaded archives are temporary; the installed tree keeps only
-        # verified executable/runtime files and its install marker.
-        shutil.rmtree(work, ignore_errors=True)
-        shutil.rmtree(staging / "complete-download", ignore_errors=True)
+		# Downloaded archives are temporary; the installed tree keeps only
+		# verified executable/runtime files and its install marker.
+		shutil.rmtree(work, ignore_errors=True)
+		shutil.rmtree(staging / "complete-download", ignore_errors=True)
 
-        install_dir.parent.mkdir(parents=True, exist_ok=True)
-        if install_dir.exists():
-            shutil.rmtree(install_dir)
-        os.replace(staging, install_dir)
-        binary = install_dir.joinpath(*_safe_member_path(binary_member).parts)
-        if sys.platform != "win32":
-            binary.chmod(binary.stat().st_mode | 0o111)
-        return binary
-    except NativeLaunchError:
-        raise
-    except Exception as exc:
-        raise NativeLaunchError(f"Native companion installation failed: {exc}") from exc
-    finally:
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
+		install_dir.parent.mkdir(parents=True, exist_ok=True)
+		if install_dir.exists():
+			shutil.rmtree(install_dir)
+		os.replace(staging, install_dir)
+		binary = install_dir.joinpath(*_safe_member_path(binary_member).parts)
+		if sys.platform != "win32":
+			binary.chmod(binary.stat().st_mode | 0o111)
+		return binary
+	except NativeLaunchError:
+		raise
+	except Exception as exc:
+		raise NativeLaunchError(f"Native companion installation failed: {exc}") from exc
+	finally:
+		if staging.exists():
+			shutil.rmtree(staging, ignore_errors=True)
 
 
 def launch_native_ui(ui="stage", distribution=None):
-    """Launch one UI mode from the single BetterCharacter executable."""
-    binary = ensure_native_binary(distribution)
-    args = [str(binary), "--ui", ui]
-    kwargs = {"cwd": str(binary.parent.parent.parent)}
-    if sys.platform == "win32":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    try:
-        return subprocess.Popen(args, **kwargs)
-    except OSError as exc:
-        raise NativeLaunchError(f"Could not start {binary.name}: {exc}") from exc
+	"""Launch one UI mode from the single BetterCharacter executable."""
+	binary = ensure_native_binary(distribution)
+	args = [str(binary), "--ui", ui]
+	kwargs = {"cwd": str(binary.parent.parent.parent)}
+	if sys.platform == "win32":
+		kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+	try:
+		return subprocess.Popen(args, **kwargs)
+	except OSError as exc:
+		raise NativeLaunchError(f"Could not start {binary.name}: {exc}") from exc
