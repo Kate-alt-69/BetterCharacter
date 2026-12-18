@@ -17,6 +17,7 @@ _REPOSITORY = "Kate-alt-69/BetterCharacter"
 _API_ROOT = "https://api.github.com/repos/" + _REPOSITORY
 _USER_AGENT = "BetterCharacter-Blender-Extension/0.1.0"
 _CHUNK_SIZE = 1024 * 1024
+_ALLOWED_UIS = {"stage", "painting", "garments", "states", "post-edit"}
 
 
 class NativeLaunchError(RuntimeError):
