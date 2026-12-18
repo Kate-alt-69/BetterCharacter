@@ -98,6 +98,9 @@ jobs:
         run: cargo fmt --manifest-path native/Cargo.toml -- --check
 
       - name: Build native companion
+        env:
+          # Avoid requiring a separately installed MSVC runtime DLL on Windows.
+          RUSTFLAGS: ${{ matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || '' }}
         run: cargo build --manifest-path native/Cargo.toml --release --target ${{ matrix.target }}
 
       - name: Run native tests
