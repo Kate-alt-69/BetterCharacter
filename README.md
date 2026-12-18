@@ -94,7 +94,7 @@ The workflow creates both channel releases and uploads `bin.zip` and `bin.sha.zi
 1. Run `python build.py` (or use the published extension ZIP).
 2. In Blender 4.2+: **Edit → Preferences → Get Extensions → ▾ → Install from Disk...**
 3. Select the BetterCharacter extension ZIP and enable it.
-4. Select a character mesh, choose Compact or Complete in the BetterCharacter N-panel, then open Character Stage.
+4. Select a character mesh, choose Compact or Complete, select a workspace in the BetterCharacter N-panel, then open Native UI. The Character Stage opens by default.
 
 The native companion is installed on demand into Blender's user configuration area. It is not copied into the project folder or the .blend file.
 
