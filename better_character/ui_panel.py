@@ -42,6 +42,19 @@ class BetterCharacterSettings(bpy.types.PropertyGroup):
 		default="COMPACT",
 	)
 
+	native_ui: bpy.props.EnumProperty(
+		name="UI",
+		description="Choose which interface to open in the native companion",
+		items=[
+			("stage", "Character Stage", "Front, body, hands/feet and post-edit workflow"),
+			("painting", "Painting", "Texture and weight painting workspace"),
+			("garments", "Garments", "Garment and accessory workspace"),
+			("states", "Character States", "Outfit and state management workspace"),
+			("post-edit", "Post-Edit", "Rig editing and pose testing workspace"),
+		],
+		default="stage",
+	)
+
 	include_fingers: bpy.props.BoolProperty(
 		name="Fingers",
 		description="Generate 5-finger joint & tip pointers on each hand",
@@ -113,7 +126,7 @@ class BETTERCHAR_OT_launch_native_stage(bpy.types.Operator):
 	def execute(self, context):
 		distribution = context.scene.better_character.native_distribution.lower()
 		try:
-			native_launcher.launch_native_ui("stage", distribution)
+			native_launcher.launch_native_ui(context.scene.better_character.native_ui, distribution)
 		except native_launcher.NativeLaunchError as exc:
 			self.report({'ERROR'}, str(exc))
 			return {'CANCELLED'}
@@ -166,11 +179,12 @@ class BETTERCHAR_PT_autorig(bpy.types.Panel):
 		box_native = layout.box()
 		box_native.label(text="Native UI", icon='WINDOW')
 		box_native.prop(props, "native_distribution", text="Bundle")
+		box_native.prop(props, "native_ui", text="Workspace")
 		row_go = box_native.row()
 		row_go.scale_y = 1.4
 		row_go.operator(
 			BETTERCHAR_OT_launch_native_stage.bl_idname,
-			text="Open Character Stage",
+			text="Open Native UI",
 			icon='WINDOW',
 		)
 
