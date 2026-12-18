@@ -41,7 +41,9 @@ where
         }
 
         if arg == "--ui" {
-            let value = args.next().ok_or_else(|| "--ui requires a UI name".to_string())?;
+            let value = args
+                .next()
+                .ok_or_else(|| "--ui requires a UI name".to_string())?;
             selected_ui = Some(value);
             continue;
         }
