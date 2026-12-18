@@ -41,7 +41,7 @@ class NativeLauncherTests(unittest.TestCase):
             checksum_zip = root / "bin.sha.zip"
             checksums = [
                 f"{outer_hash}  bin.zip",
-                f"{hashlib.sha256(b'{}').hexdigest()}  manifest.json",
+                    f"{hashlib.sha256(manifest_payload).hexdigest()}  manifest.json",
             ]
             with zipfile.ZipFile(checksum_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("SHA256SUMS", chr(10).join(checksums))
