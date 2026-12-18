@@ -1,6 +1,6 @@
 use gpui::{
-    div, rgb, size, App, Bounds, Context, IntoElement, Render, SharedString, Window,
-    WindowBounds, WindowOptions, px, prelude::*,
+    App, Bounds, Context, IntoElement, Render, SharedString, Window, WindowBounds, WindowOptions,
+    div, prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
 use std::rc::Rc;
@@ -36,10 +36,18 @@ impl Stage {
 
     const fn description(self) -> &'static str {
         match self {
-            Self::Front => "Confirm which side of the character is the front before placing joints.",
-            Self::Body => "Place the body pointers inside the mesh volume. Mirror X keeps paired joints aligned.",
-            Self::Hands => "Fine-tune finger and toe chains from the confirmed wrist and ankle positions.",
-            Self::PostEdit => "Review the generated rig, test its pose and adjust the generated bones.",
+            Self::Front => {
+                "Confirm which side of the character is the front before placing joints."
+            }
+            Self::Body => {
+                "Place the body pointers inside the mesh volume. Mirror X keeps paired joints aligned."
+            }
+            Self::Hands => {
+                "Fine-tune finger and toe chains from the confirmed wrist and ankle positions."
+            }
+            Self::PostEdit => {
+                "Review the generated rig, test its pose and adjust the generated bones."
+            }
         }
     }
 }
@@ -124,21 +132,26 @@ impl BetterCharacterApp {
                             .justify_center()
                             .child(div().text_color(rgb(0x17191d)).text_sm().child("B")),
                     )
-                    .child(div().text_color(rgb(0xf0f1f3)).text_sm().child("BetterCharacter"))
+                    .child(
+                        div()
+                            .text_color(rgb(0xf0f1f3))
+                            .text_sm()
+                            .child("BetterCharacter"),
+                    )
                     .child(div().text_color(rgb(0x858b96)).text_xs().child("/"))
-                    .child(div().text_color(rgb(0xb8bdc6)).text_xs().child(self.mode.label())),
+                    .child(
+                        div()
+                            .text_color(rgb(0xb8bdc6))
+                            .text_xs()
+                            .child(self.mode.label()),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .size(px(7.0))
-                            .rounded_full()
-                            .bg(rgb(0xd6a449)),
-                    )
+                    .child(div().size(px(7.0)).rounded_full().bg(rgb(0xd6a449)))
                     .child(
                         div()
                             .text_color(rgb(0xd7d9de))
@@ -163,10 +176,7 @@ impl BetterCharacterApp {
             (UiMode::States, "04", "Character States"),
         ];
 
-        let mut nav = div()
-            .flex()
-            .flex_col()
-            .gap_2();
+        let mut nav = div().flex().flex_col().gap_2();
 
         nav = nav.child(
             div()
@@ -260,7 +270,11 @@ impl BetterCharacterApp {
                     .child(div().text_sm().text_color(rgb(text_color)).child(label))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.stage = stage;
-                        this.mode = if stage == Stage::PostEdit { UiMode::PostEdit } else { UiMode::Stage };
+                        this.mode = if stage == Stage::PostEdit {
+                            UiMode::PostEdit
+                        } else {
+                            UiMode::Stage
+                        };
                         cx.notify();
                     })),
             );
@@ -286,7 +300,12 @@ impl BetterCharacterApp {
                     .flex_col()
                     .gap_2()
                     .mt(px(4.0))
-                    .child(div().text_xs().text_color(rgb(0x7f8793)).child("CHARACTER STAGE"))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(0x7f8793))
+                            .child("CHARACTER STAGE"),
+                    )
                     .child(self.render_stage_list(cx)),
             )
     }
@@ -322,28 +341,52 @@ impl BetterCharacterApp {
                     .border_2()
                     .border_color(rgb(0xb9c0ca)),
             )
-            .child(
-                div()
-                    .w(px(15.0))
-                    .h(px(58.0))
-                    .rounded_sm()
-                    .bg(rgb(0x8b939e)),
-            )
+            .child(div().w(px(15.0)).h(px(58.0)).rounded_sm().bg(rgb(0x8b939e)))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(div().w(px(42.0)).h(px(7.0)).rounded_full().bg(rgb(0x8b939e)))
-                    .child(div().w(px(11.0)).h(px(7.0)).rounded_full().bg(rgb(0x8b939e)))
-                    .child(div().w(px(42.0)).h(px(7.0)).rounded_full().bg(rgb(0x8b939e))),
+                    .child(
+                        div()
+                            .w(px(42.0))
+                            .h(px(7.0))
+                            .rounded_full()
+                            .bg(rgb(0x8b939e)),
+                    )
+                    .child(
+                        div()
+                            .w(px(11.0))
+                            .h(px(7.0))
+                            .rounded_full()
+                            .bg(rgb(0x8b939e)),
+                    )
+                    .child(
+                        div()
+                            .w(px(42.0))
+                            .h(px(7.0))
+                            .rounded_full()
+                            .bg(rgb(0x8b939e)),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .gap_3()
-                    .child(div().w(px(8.0)).h(px(72.0)).rounded_full().bg(rgb(0x8b939e)))
-                    .child(div().w(px(8.0)).h(px(72.0)).rounded_full().bg(rgb(0x8b939e))),
+                    .child(
+                        div()
+                            .w(px(8.0))
+                            .h(px(72.0))
+                            .rounded_full()
+                            .bg(rgb(0x8b939e)),
+                    )
+                    .child(
+                        div()
+                            .w(px(8.0))
+                            .h(px(72.0))
+                            .rounded_full()
+                            .bg(rgb(0x8b939e)),
+                    ),
             );
 
         div()
@@ -361,12 +404,7 @@ impl BetterCharacterApp {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(0x929aa5))
-                            .child(focus_text),
-                    )
+                    .child(div().text_xs().text_color(rgb(0x929aa5)).child(focus_text))
                     .child(
                         div()
                             .px_2()
@@ -415,8 +453,18 @@ impl BetterCharacterApp {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_xs().text_color(rgb(0x858e9a)).child("MMB Orbit  ·  Shift+MMB Pan  ·  Wheel Zoom"))
-                    .child(div().text_xs().text_color(rgb(0x858e9a)).child("X: X-Ray  ·  M: Mirror  ·  C: Recenter")),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(0x858e9a))
+                            .child("MMB Orbit  ·  Shift+MMB Pan  ·  Wheel Zoom"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(0x858e9a))
+                            .child("X: X-Ray  ·  M: Mirror  ·  C: Recenter"),
+                    ),
             )
     }
 
@@ -445,15 +493,20 @@ impl BetterCharacterApp {
                     .p_2()
                     .rounded_sm()
                     .bg(rgb(0x25292f))
-                    .child(div().text_xs().text_color(rgb(0x828b97)).child("CHARACTER MESH"))
-                    .child(div().text_sm().text_color(rgb(0xd5d9df)).child("Waiting for Blender selection")),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(0x828b97))
+                            .child("CHARACTER MESH"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0xd5d9df))
+                            .child("Waiting for Blender selection"),
+                    ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(0x828b97))
-                    .child("PATTERN"),
-            )
+            .child(div().text_xs().text_color(rgb(0x828b97)).child("PATTERN"))
             .child(action_button(
                 cx,
                 match self.pattern_index {
@@ -465,62 +518,116 @@ impl BetterCharacterApp {
                 false,
                 |this, cx| {
                     this.pattern_index = (this.pattern_index + 1) % 4;
-                    this.notice = "Pattern choice will be sent to Blender when the bridge connects.".into();
+                    this.notice =
+                        "Pattern choice will be sent to Blender when the bridge connects.".into();
                     cx.notify();
                 },
             ))
-            .child(div().text_xs().text_color(rgb(0x828b97)).child("LIMBS & APPENDAGES"))
-            .child(toggle_row(cx, "Fingers", self.include_fingers, |this, cx| {
-                this.include_fingers = !this.include_fingers;
-                cx.notify();
-            }))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x828b97))
+                    .child("LIMBS & APPENDAGES"),
+            )
+            .child(toggle_row(
+                cx,
+                "Fingers",
+                self.include_fingers,
+                |this, cx| {
+                    this.include_fingers = !this.include_fingers;
+                    cx.notify();
+                },
+            ))
             .child(toggle_row(cx, "Toes", self.include_toes, |this, cx| {
                 this.include_toes = !this.include_toes;
                 cx.notify();
             }))
-            .child(counter_row(cx, "Extra arm pairs", self.extra_arm_pairs, 4, |this, delta, cx| {
-                this.extra_arm_pairs = if delta > 0 {
-                    this.extra_arm_pairs.saturating_add(1).min(4)
-                } else {
-                    this.extra_arm_pairs.saturating_sub(1)
-                };
-                cx.notify();
-            }))
-            .child(counter_row(cx, "Tentacles / tails", self.tentacle_count, 12, |this, delta, cx| {
-                this.tentacle_count = if delta > 0 {
-                    this.tentacle_count.saturating_add(1).min(12)
-                } else {
-                    this.tentacle_count.saturating_sub(1)
-                };
-                cx.notify();
-            }))
-            .children((self.tentacle_count > 0).then(|| {
-                counter_row(cx, "Chain segments", self.tentacle_segments, 16, |this, delta, cx| {
-                    this.tentacle_segments = if delta > 0 {
-                        this.tentacle_segments.saturating_add(1).min(16)
+            .child(counter_row(
+                cx,
+                "Extra arm pairs",
+                self.extra_arm_pairs,
+                4,
+                |this, delta, cx| {
+                    this.extra_arm_pairs = if delta > 0 {
+                        this.extra_arm_pairs.saturating_add(1).min(4)
                     } else {
-                        this.tentacle_segments.saturating_sub(1).max(2)
+                        this.extra_arm_pairs.saturating_sub(1)
                     };
                     cx.notify();
-                })
+                },
+            ))
+            .child(counter_row(
+                cx,
+                "Tentacles / tails",
+                self.tentacle_count,
+                12,
+                |this, delta, cx| {
+                    this.tentacle_count = if delta > 0 {
+                        this.tentacle_count.saturating_add(1).min(12)
+                    } else {
+                        this.tentacle_count.saturating_sub(1)
+                    };
+                    cx.notify();
+                },
+            ))
+            .children((self.tentacle_count > 0).then(|| {
+                counter_row(
+                    cx,
+                    "Chain segments",
+                    self.tentacle_segments,
+                    16,
+                    |this, delta, cx| {
+                        this.tentacle_segments = if delta > 0 {
+                            this.tentacle_segments.saturating_add(1).min(16)
+                        } else {
+                            this.tentacle_segments.saturating_sub(1).max(2)
+                        };
+                        cx.notify();
+                    },
+                )
             }))
-            .child(div().text_xs().text_color(rgb(0x828b97)).child("CONTROLLERS & BINDING"))
-            .child(toggle_row(cx, "Twist bones", self.add_twist_bones, |this, cx| {
-                this.add_twist_bones = !this.add_twist_bones;
-                cx.notify();
-            }))
-            .child(toggle_row(cx, "Eye aim rig", self.add_eye_aim, |this, cx| {
-                this.add_eye_aim = !this.add_eye_aim;
-                cx.notify();
-            }))
-            .child(toggle_row(cx, "Basic face (jaw)", self.add_basic_face, |this, cx| {
-                this.add_basic_face = !this.add_basic_face;
-                cx.notify();
-            }))
-            .child(toggle_row(cx, "Automatic weights", self.auto_bind_weights, |this, cx| {
-                this.auto_bind_weights = !this.auto_bind_weights;
-                cx.notify();
-            }))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x828b97))
+                    .child("CONTROLLERS & BINDING"),
+            )
+            .child(toggle_row(
+                cx,
+                "Twist bones",
+                self.add_twist_bones,
+                |this, cx| {
+                    this.add_twist_bones = !this.add_twist_bones;
+                    cx.notify();
+                },
+            ))
+            .child(toggle_row(
+                cx,
+                "Eye aim rig",
+                self.add_eye_aim,
+                |this, cx| {
+                    this.add_eye_aim = !this.add_eye_aim;
+                    cx.notify();
+                },
+            ))
+            .child(toggle_row(
+                cx,
+                "Basic face (jaw)",
+                self.add_basic_face,
+                |this, cx| {
+                    this.add_basic_face = !this.add_basic_face;
+                    cx.notify();
+                },
+            ))
+            .child(toggle_row(
+                cx,
+                "Automatic weights",
+                self.auto_bind_weights,
+                |this, cx| {
+                    this.auto_bind_weights = !this.auto_bind_weights;
+                    cx.notify();
+                },
+            ))
             .child(
                 div()
                     .mt(px(6.0))
@@ -553,7 +660,8 @@ impl BetterCharacterApp {
                 .child(action_button(cx, "Yes, Next: Body", true, |this, cx| {
                     this.stage = Stage::Body;
                     this.mode = UiMode::Stage;
-                    this.notice = "Body pointer placement selected. Waiting for Blender mesh data.".into();
+                    this.notice =
+                        "Body pointer placement selected. Waiting for Blender mesh data.".into();
                     cx.notify();
                 })),
             Stage::Body => {
@@ -563,36 +671,46 @@ impl BetterCharacterApp {
                     "Build & Post-Edit"
                 };
                 div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(action_button(cx, "Mirror X", self.mirror_x, |this, cx| {
-                    this.mirror_x = !this.mirror_x;
-                    cx.notify();
-                }))
-                .child(action_button(cx, "X-Ray", self.xray, |this, cx| {
-                    this.xray = !this.xray;
-                    cx.notify();
-                }))
-                .child(action_button(cx, "Recenter", false, |this, cx| {
-                    this.notice = "Recenter queued for the Blender bridge.".into();
-                    cx.notify();
-                }))
-                .child(action_button(cx, "Save Pattern", false, |this, cx| {
-                    this.notice = "Pattern Memory will be stored by the Blender extension.".into();
-                    cx.notify();
-                }))
-                .child(action_button(cx, "Back", false, |this, cx| {
-                    this.stage = Stage::Front;
-                    cx.notify();
-                }))
-                .child(action_button(cx, next_label, true, |this, cx| {
-                    this.stage = if this.include_fingers || this.include_toes { Stage::Hands } else { Stage::PostEdit };
-                    this.mode = if this.stage == Stage::PostEdit { UiMode::PostEdit } else { UiMode::Stage };
-                    this.notice = "Stage advanced. Rig generation waits for Blender IPC.".into();
-                    cx.notify();
-                }))
-            },
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(action_button(cx, "Mirror X", self.mirror_x, |this, cx| {
+                        this.mirror_x = !this.mirror_x;
+                        cx.notify();
+                    }))
+                    .child(action_button(cx, "X-Ray", self.xray, |this, cx| {
+                        this.xray = !this.xray;
+                        cx.notify();
+                    }))
+                    .child(action_button(cx, "Recenter", false, |this, cx| {
+                        this.notice = "Recenter queued for the Blender bridge.".into();
+                        cx.notify();
+                    }))
+                    .child(action_button(cx, "Save Pattern", false, |this, cx| {
+                        this.notice =
+                            "Pattern Memory will be stored by the Blender extension.".into();
+                        cx.notify();
+                    }))
+                    .child(action_button(cx, "Back", false, |this, cx| {
+                        this.stage = Stage::Front;
+                        cx.notify();
+                    }))
+                    .child(action_button(cx, next_label, true, |this, cx| {
+                        this.stage = if this.include_fingers || this.include_toes {
+                            Stage::Hands
+                        } else {
+                            Stage::PostEdit
+                        };
+                        this.mode = if this.stage == Stage::PostEdit {
+                            UiMode::PostEdit
+                        } else {
+                            UiMode::Stage
+                        };
+                        this.notice =
+                            "Stage advanced. Rig generation waits for Blender IPC.".into();
+                        cx.notify();
+                    }))
+            }
             Stage::Hands => div()
                 .flex()
                 .items_center()
@@ -622,12 +740,17 @@ impl BetterCharacterApp {
                     this.mode = UiMode::Stage;
                     cx.notify();
                 }))
-                .child(action_button(cx, "Build & Post-Edit  (Enter)", true, |this, cx| {
-                    this.stage = Stage::PostEdit;
-                    this.mode = UiMode::PostEdit;
-                    this.notice = "Rig generation waits for Blender IPC.".into();
-                    cx.notify();
-                })),
+                .child(action_button(
+                    cx,
+                    "Build & Post-Edit  (Enter)",
+                    true,
+                    |this, cx| {
+                        this.stage = Stage::PostEdit;
+                        this.mode = UiMode::PostEdit;
+                        this.notice = "Rig generation waits for Blender IPC.".into();
+                        cx.notify();
+                    },
+                )),
             Stage::PostEdit => div()
                 .flex()
                 .items_center()
@@ -675,8 +798,17 @@ impl BetterCharacterApp {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_sm().text_color(rgb(0xe1e4e9)).child(format!("{} / 4 · {}", self.stage.number(), self.stage.title())))
-                    .child(div().text_xs().text_color(rgb(0x7e8793)).child(self.notice.clone())),
+                    .child(div().text_sm().text_color(rgb(0xe1e4e9)).child(format!(
+                        "{} / 4 · {}",
+                        self.stage.number(),
+                        self.stage.title()
+                    )))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(0x7e8793))
+                            .child(self.notice.clone()),
+                    ),
             )
             .child(actions)
     }
@@ -685,8 +817,12 @@ impl BetterCharacterApp {
         let description = match self.mode {
             UiMode::Painting => "Texture and weight painting tools will live here.",
             UiMode::Garments => "Garment extraction, accessories and bone sockets will live here.",
-            UiMode::States => "Create reusable outfits, expressions and character configurations here.",
-            UiMode::PostEdit => "Rig post-edit tools are available from the Character Stage workflow.",
+            UiMode::States => {
+                "Create reusable outfits, expressions and character configurations here."
+            }
+            UiMode::PostEdit => {
+                "Rig post-edit tools are available from the Character Stage workflow."
+            }
             UiMode::Stage => "",
         };
 
@@ -699,12 +835,22 @@ impl BetterCharacterApp {
             .justify_center()
             .gap_3()
             .bg(rgb(0x171a1f))
-            .child(div().text_lg().text_color(rgb(0xe4e7eb)).child(self.mode.label()))
+            .child(
+                div()
+                    .text_lg()
+                    .text_color(rgb(0xe4e7eb))
+                    .child(self.mode.label()),
+            )
             .child(div().text_sm().text_color(rgb(0x8d96a2)).child(description))
-            .child(action_button(cx, "Return to Character Stage", false, |this, cx| {
-                this.set_mode(UiMode::Stage);
-                cx.notify();
-            }))
+            .child(action_button(
+                cx,
+                "Return to Character Stage",
+                false,
+                |this, cx| {
+                    this.set_mode(UiMode::Stage);
+                    cx.notify();
+                },
+            ))
     }
 }
 
@@ -726,20 +872,23 @@ impl Render for BetterCharacterApp {
                 .child(self.render_placeholder_workspace(cx))
         };
 
-        let footer = if in_stage_workspace {
-            div().w_full().child(self.render_bottom_bar(cx))
-        } else {
-            div().w_full().child(
-                div()
-                    .h(px(40.0))
-                    .w_full()
-                    .px(px(16.0))
-                    .bg(rgb(0x202328))
-                    .items_center()
-                    .justify_center()
-                    .child(div().text_xs().text_color(rgb(0x858e9a)).child("Workspace shell ready — Blender operations are not wired yet.")),
-            )
-        };
+        let footer =
+            if in_stage_workspace {
+                div().w_full().child(self.render_bottom_bar(cx))
+            } else {
+                div().w_full().child(
+                    div()
+                        .h(px(40.0))
+                        .w_full()
+                        .px(px(16.0))
+                        .bg(rgb(0x202328))
+                        .items_center()
+                        .justify_center()
+                        .child(div().text_xs().text_color(rgb(0x858e9a)).child(
+                            "Workspace shell ready — Blender operations are not wired yet.",
+                        )),
+                )
+            };
 
         div()
             .flex()
@@ -874,10 +1023,7 @@ fn counter_row(
 }
 
 fn marker(color: u32) -> impl IntoElement {
-    div()
-        .size(px(9.0))
-        .rounded_full()
-        .bg(rgb(color))
+    div().size(px(9.0)).rounded_full().bg(rgb(color))
 }
 
 pub fn run(mode: UiMode) {
