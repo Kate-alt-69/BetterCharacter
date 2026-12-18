@@ -78,6 +78,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ matrix.target }}-cargo-
 
+      - name: Test release packaging and launcher
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s native/tests -v
+
       - name: Build native companion
         run: cargo build --manifest-path native/Cargo.toml --release --target ${{ matrix.target }}
 
