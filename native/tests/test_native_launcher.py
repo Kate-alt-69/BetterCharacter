@@ -24,6 +24,30 @@ class NativeLauncherTests(unittest.TestCase):
         member = native_launcher._safe_member_path("bin/windows-x86_64/better-character.exe")
         self.assertEqual(member.parts, ("bin", "windows-x86_64", "better-character.exe"))
 
+    def test_rejects_noncanonical_archive_paths(self):
+        for path in ("bin//app", "bin/./app", "bin/sub:stream/app"):
+            with self.subTest(path=path):
+                with self.assertRaises(native_launcher.NativeLaunchError):
+                    native_launcher._safe_member_path(path)
+
+    def test_rejects_duplicate_zip_members_even_with_valid_outer_hash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle = root / "bin.zip"
+            with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("manifest.json", "{}")
+                archive.writestr("manifest.json", '{"duplicate":true}')
+            outer_hash = hashlib.sha256(bundle.read_bytes()).hexdigest()
+            checksum_zip = root / "bin.sha.zip"
+            checksums = [
+                f"{outer_hash}  bin.zip",
+                f"{hashlib.sha256(b'{}').hexdigest()}  manifest.json",
+            ]
+            with zipfile.ZipFile(checksum_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("SHA256SUMS", chr(10).join(checksums))
+            with self.assertRaises(native_launcher.NativeLaunchError):
+                native_launcher._verify_bundle_checksum(bundle, checksum_zip, "SHA256SUMS")
+
     def test_verifies_outer_and_per_file_checksums(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
