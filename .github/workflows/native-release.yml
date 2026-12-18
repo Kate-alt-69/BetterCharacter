@@ -69,7 +69,7 @@ jobs:
             libfontconfig1-dev libfreetype6-dev \
             libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev \
-            libxkbcommon-x11-dev libwayland-dev
+            libxkbcommon-x11-dev libwayland-dev patchelf
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -107,11 +107,27 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo test --manifest-path native/Cargo.toml --target ${{ matrix.target }}
 
-      - name: Upload target binary
+      - name: Prepare platform artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir="artifacts/native-${{ matrix.bundle_target }}"
+          mkdir -p "$artifact_dir"
+          binary="native/target/${{ matrix.target }}/release/${{ matrix.executable }}"
+
+          if [ "${{ matrix.bundle_target }}" = "linux-x86_64" ]; then
+            python native/tools/stage_linux_runtime.py \
+              --binary "$binary" \
+              --runtime-dir "$artifact_dir/runtime/linux-x86_64"
+          fi
+
+          cp "$binary" "$artifact_dir/${{ matrix.executable }}"
+
+      - name: Upload target binary and staged runtime
         uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.bundle_target }}
-          path: native/target/${{ matrix.target }}/release/${{ matrix.executable }}
+          path: artifacts/native-${{ matrix.bundle_target }}
           if-no-files-found: error
           retention-days: 7
 
