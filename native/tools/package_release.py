@@ -50,7 +50,14 @@ def build_release(
     if not version or any(character not in "0123456789.-" for character in version):
         raise ValueError("version must be a plain numeric semantic version")
 
+    release_config_path = native_root.parent / "better_character" / "native_release.json"
+    release_config = json.loads(release_config_path.read_text(encoding="utf-8"))
+    expected_tag = release_config["channels"][channel]["tag"]
     tag = f"v{version}-{channel}"
+    if release_config.get("version") != version or expected_tag != tag:
+        raise ValueError(
+            f"Release pin mismatch: update native_release.json to version {version} and tag {tag} before publishing"
+        )
     output_dir.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="better-character-release-") as temp:
