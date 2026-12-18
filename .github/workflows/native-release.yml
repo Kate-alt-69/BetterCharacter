@@ -1,0 +1,146 @@
+name: Native GPUI Companion
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "native/**"
+      - "better_character/native_release.json"
+      - ".github/workflows/native-release.yml"
+  pull_request:
+    paths:
+      - "native/**"
+      - "better_character/native_release.json"
+      - ".github/workflows/native-release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Native companion version (must match native/Cargo.toml and native_release.json)"
+        required: true
+        default: "0.1.0"
+        type: string
+      publish:
+        description: "Publish both Compact and Complete GitHub Releases"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            bundle_target: windows-x86_64
+            os: windows-latest
+            executable: better-character.exe
+          - target: x86_64-unknown-linux-gnu
+            bundle_target: linux-x86_64
+            os: ubuntu-latest
+            executable: better-character
+          - target: aarch64-apple-darwin
+            bundle_target: macos-aarch64
+            os: macos-14
+            executable: better-character
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux development libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config cmake \
+            libfontconfig1-dev libfreetype6-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libwayland-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('native/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-cargo-
+
+      - name: Build native companion
+        run: cargo build --manifest-path native/Cargo.toml --release --target ${{ matrix.target }}
+
+      - name: Run native tests
+        if: runner.os == 'Linux'
+        run: cargo test --manifest-path native/Cargo.toml --target ${{ matrix.target }}
+
+      - name: Upload target binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.bundle_target }}
+          path: native/target/${{ matrix.target }}/release/${{ matrix.executable }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish ${{ matrix.channel }} release
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [compact, complete]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all platform binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build release bundles
+        run: |
+          python native/tools/package_release.py \
+            --artifact-dir artifacts \
+            --native-root native \
+            --output-dir "dist/${{ matrix.channel }}" \
+            --version "${{ inputs.version }}" \
+            --channel "${{ matrix.channel }}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}-${{ matrix.channel }}
+          target_commitish: ${{ github.sha }}
+          name: BetterCharacter v${{ inputs.version }} - ${{ matrix.channel }}
+          body: |
+            BetterCharacter native GPUI companion.
+
+            Distribution: **${{ matrix.channel }}**
+
+            Assets:
+            - bin.zip: platform binaries and the channel-specific runtime payload.
+            - bin.sha.zip: SHA-256 manifest used by the Blender extension before installation.
+
+            Compact downloads any declared runtime files from the matching Complete release when needed. Complete includes all runtime files staged for the supported targets.
+          prerelease: true
+          files: |
+            dist/${{ matrix.channel }}/bin.zip
+            dist/${{ matrix.channel }}/bin.sha.zip
