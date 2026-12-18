@@ -54,7 +54,9 @@ def _target_name():
             raise NativeLaunchError("The native companion currently supports Linux x86_64 only")
         return "linux-x86_64"
     if sys.platform == "darwin":
-        return f"macos-{arch}"
+        if arch != "aarch64":
+            raise NativeLaunchError("The native companion currently supports macOS Apple Silicon only")
+        return "macos-aarch64"
     raise NativeLaunchError(f"Unsupported operating system: {sys.platform}")
 
 
@@ -80,6 +82,15 @@ def _install_root():
 
 
 def _request(url, accept="application/vnd.github+json"):
+    try:
+        import bpy
+        if not getattr(bpy.app, "online_access", True):
+            raise NativeLaunchError(
+                "Blender Online Access is disabled. Enable it in Preferences to download the native companion."
+            )
+    except ImportError:
+        pass
+
     if not url.startswith("https://api.github.com/") and not url.startswith(
         "https://github.com/" + _REPOSITORY + "/releases/download/"
     ):
