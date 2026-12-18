@@ -208,11 +208,17 @@ jobs:
             Distribution: **${{ matrix.channel }}**
 
             Assets:
-            - bin.zip: platform binaries and the channel-specific runtime payload.
-            - bin.sha.zip: SHA-256 manifest used by the Blender extension before installation.
+            - bin.zip: small versioned index containing the platform manifest.
+            - bin-windows-x86_64.zip: Windows x64 payload.
+            - bin-linux-x86_64.zip: Linux x64 payload.
+            - bin-macos-aarch64.zip: macOS Apple Silicon payload.
+            - bin.sha.zip: SHA-256 manifest for the index, each platform archive, and every file inside them.
 
-            Compact downloads any declared runtime files from the matching Complete release when needed. Complete includes all runtime files staged for the supported targets.
+            The Blender extension downloads only the current platform archive. Compact contains that platform's executable and fetches declared sidecars from the matching Complete release only when needed. Complete includes those sidecars in the same platform archive.
           prerelease: true
           files: |
             dist/${{ matrix.channel }}/bin.zip
+            dist/${{ matrix.channel }}/bin-windows-x86_64.zip
+            dist/${{ matrix.channel }}/bin-linux-x86_64.zip
+            dist/${{ matrix.channel }}/bin-macos-aarch64.zip
             dist/${{ matrix.channel }}/bin.sha.zip
