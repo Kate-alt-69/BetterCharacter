@@ -1,0 +1,11 @@
+[package]
+name = "bc-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Dedicated 2D3D (3D-to-2D cel/outline) and 3D viewport render engine running alongside GPUI"
+license = "MIT"
+
+[dependencies]
+bc-core = { path = "../bc-core" }
+bc-ipc = { path = "../bc-ipc" }

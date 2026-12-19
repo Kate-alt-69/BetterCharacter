@@ -1,0 +1,16 @@
+[package]
+name = "bc-core-bin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Standalone headless core.exe daemon and CLI runner for BetterCharacter"
+license = "MIT"
+
+[[bin]]
+name = "core"
+path = "src/main.rs"
+
+[dependencies]
+bc-core = { path = "../bc-core" }
+bc-ipc = { path = "../bc-ipc" }
+serde_json = "1.0"

@@ -1,7 +1,9 @@
-# BetterCharacter — Blender setup panel and Studio / floating-window launchers.
+# BetterCharacter — Blender setup panel and AutoRig Studio / floating-window launchers.
 
+import time
 import bpy
 
+from . import core_bridge
 from . import native_launcher
 
 
@@ -10,7 +12,7 @@ def _is_mesh(self, obj):
 
 
 class BetterCharacterSettings(bpy.types.PropertyGroup):
-	"""Scene-level settings for the BetterCharacter Auto-Rigger & Stage Window."""
+	"""Scene-level settings for the BetterCharacter Auto-Rigger & Studio."""
 
 	target_mesh: bpy.props.PointerProperty(
 		name="Mesh",
@@ -33,13 +35,13 @@ class BetterCharacterSettings(bpy.types.PropertyGroup):
 
 	native_ui: bpy.props.EnumProperty(
 		name="Workspace",
-		description="Choose which interface to open in BetterCharacter Studio",
+		description="Choose which dedicated interface to open",
 		items=[
-			("stage", "Character Stage", "Front, body, hands/feet and post-edit workflow"),
+			("stage", "AutoRig Studio", "Dedicated AutoRig workflow with 2D3D/3D viewport"),
+			("post-edit", "AutoRig · Post-Edit", "Rig editing and pose testing workspace"),
 			("painting", "Painting", "Texture and weight painting workspace"),
 			("garments", "Garments", "Garment and accessory workspace"),
 			("states", "Character States", "Outfit and state management workspace"),
-			("post-edit", "Post-Edit", "Rig editing and pose testing workspace"),
 		],
 		default="stage",
 	)
@@ -106,14 +108,23 @@ class BetterCharacterSettings(bpy.types.PropertyGroup):
 
 
 class BETTERCHAR_OT_launch_native_stage(bpy.types.Operator):
-	"""Open the GPUI-powered BetterCharacter Studio companion."""
+	"""Sync the selected mesh to core.exe and open the dedicated AutoRig GPUI Studio."""
 
 	bl_idname = "better_character.launch_native_stage"
-	bl_label = "Open BetterCharacter Studio"
+	bl_label = "Open AutoRig Studio"
 	bl_options = {'REGISTER'}
 
 	def execute(self, context):
 		try:
+			studio_bin = native_launcher.ensure_native_binary()
+			# Start or reuse the warm core.exe daemon, then stream the selected character mesh.
+			if native_launcher.ensure_core_running(studio_bin):
+				for _ in range(15):
+					if core_bridge.is_core_alive():
+						break
+					time.sleep(0.02)
+				core_bridge.sync_scene_to_core(context)
+				core_bridge.start_poll_timer()
 			native_launcher.launch_native_ui(context.scene.better_character.native_ui)
 		except native_launcher.NativeLaunchError as exc:
 			self.report({'ERROR'}, str(exc))
@@ -121,7 +132,7 @@ class BETTERCHAR_OT_launch_native_stage(bpy.types.Operator):
 
 		self.report(
 			{'INFO'},
-			f"Started BetterCharacter Studio ({native_launcher.current_edition()} edition)",
+			f"Opened BetterCharacter AutoRig ({native_launcher.current_edition()} edition)",
 		)
 		return {'FINISHED'}
 
@@ -185,14 +196,14 @@ class BETTERCHAR_PT_autorig(bpy.types.Panel):
 		col_c.prop(props, "auto_bind_weights")
 
 		box_native = layout.box()
-		box_native.label(text="Studio", icon='WINDOW')
+		box_native.label(text="AutoRig Studio", icon='WINDOW')
 		box_native.label(text=f"Installed edition: {native_launcher.current_edition()}")
 		box_native.prop(props, "native_ui", text="Workspace")
 		row_go = box_native.row()
 		row_go.scale_y = 1.4
 		row_go.operator(
 			BETTERCHAR_OT_launch_native_stage.bl_idname,
-			text="Open Studio",
+			text="Open AutoRig Studio",
 			icon='WINDOW',
 		)
 

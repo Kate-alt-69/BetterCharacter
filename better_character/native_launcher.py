@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 _REPOSITORY = "Kate-alt-69/BetterCharacter"
 _API_ROOT = "https://api.github.com/repos/" + _REPOSITORY
-_USER_AGENT = "BetterCharacter-Blender-Extension/0.2.0"
+_USER_AGENT = "BetterCharacter-Blender-Extension/0.1.0"
 _CHUNK_SIZE = 1024 * 1024
 _ALLOWED_UIS = {"stage", "painting", "garments", "states", "post-edit"}
 _WINDOW_MODULE_NAME = (__package__ or "better_character") + ".void_window"
@@ -26,6 +26,13 @@ _SUPPORTED_STUDIO_TARGETS = {
     "linux-x86_64": "better-character",
     "macos-aarch64": "better-character",
 }
+_CORE_EXECUTABLE_NAMES = {
+    "windows-x86_64": "core.exe",
+    "linux-x86_64": "core",
+    "macos-aarch64": "core",
+}
+_EDITION_CACHE = {}
+_VERIFIED_MANIFEST_CACHE = set()
 
 
 class NativeLaunchError(RuntimeError):
@@ -167,11 +174,25 @@ def _read_payload_manifest():
 
 
 def current_edition():
-    """Return the installed package channel/edition label shown in Blender."""
+    """Return the installed package channel/edition label shown in Blender (cached per manifest)."""
+    root = _addon_root()
+    manifest_path = root / "payload_manifest.json"
+    try:
+        mtime = manifest_path.stat().st_mtime_ns if manifest_path.is_file() else None
+    except OSError:
+        mtime = None
+    cache_key = (str(root), mtime)
+    cached = _EDITION_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     manifest = _read_payload_manifest()
     if manifest.get("channel") == "development" or manifest["edition"] == "development":
-        return "Development"
-    return manifest["edition"].title()
+        label = "Development"
+    else:
+        label = manifest["edition"].title()
+    _EDITION_CACHE.clear()
+    _EDITION_CACHE[cache_key] = label
+    return label
 
 
 def _verify_packaged_files(manifest):
@@ -427,7 +448,15 @@ def ensure_native_binary():
     bundled_development = edition == "development" and manifest.get("channel") == "development"
     is_embedded_package = edition in {"complete", "nightly"} or bundled_development
     if edition in {"compact", "complete", "nightly"} or bundled_development:
-        _verify_packaged_files(manifest)
+        manifest_path = _addon_root() / "payload_manifest.json"
+        try:
+            mtime = manifest_path.stat().st_mtime_ns if manifest_path.is_file() else None
+        except OSError:
+            mtime = None
+        verify_key = (str(_addon_root().resolve()), mtime, len(manifest.get("files", {})))
+        if verify_key not in _VERIFIED_MANIFEST_CACHE:
+            _verify_packaged_files(manifest)
+            _VERIFIED_MANIFEST_CACHE.add(verify_key)
 
     target = _target_name()
     executable_name = _executable_name()
@@ -607,3 +636,45 @@ def launch_native_ui(ui="stage"):
         return subprocess.Popen([str(binary), "--ui", ui], **kwargs)
     except OSError as exc:
         raise NativeLaunchError(f"Could not start {binary.name}: {exc}") from exc
+
+
+def find_core_binary(studio_binary=None):
+    """Locate core.exe alongside the Studio binary or in local Cargo target output."""
+    target = _target_name()
+    core_name = _CORE_EXECUTABLE_NAMES[target]
+    candidates = []
+    if studio_binary is not None:
+        candidates.append(Path(studio_binary).with_name(core_name))
+    addon_root = _addon_root()
+    candidates.append(addon_root / "native" / "bin" / target / core_name)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def ensure_core_running(studio_binary=None):
+    """Start the persistent core.exe headless daemon once in the background if available."""
+    from . import core_bridge
+
+    if core_bridge.is_core_alive():
+        return True
+    core_bin = find_core_binary(studio_binary)
+    if core_bin is None:
+        return False
+    if sys.platform != "win32":
+        try:
+            core_bin.chmod(core_bin.stat().st_mode | 0o111)
+        except OSError:
+            pass
+    kwargs = {"cwd": str(core_bin.parent)}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = (
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        )
+    try:
+        subprocess.Popen([str(core_bin), "--serve"], **kwargs)
+    except OSError:
+        return False
+    return True

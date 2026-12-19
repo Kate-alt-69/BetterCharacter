@@ -192,6 +192,8 @@ def build_sidecar(
         str(CARGO_MANIFEST),
         "--bin",
         "better-character",
+        "--bin",
+        "core",
         "--target",
         target_triple,
     ]
@@ -211,6 +213,10 @@ def build_sidecar(
     artifact_root.mkdir(parents=True, exist_ok=True)
     staged_binary = artifact_root / executable
     shutil.copy2(binary, staged_binary)
+    core_exec = "core.exe" if bundle_target == "windows-x86_64" else "core"
+    core_binary = target_dir / target_triple / profile / core_exec
+    if core_binary.is_file():
+        shutil.copy2(core_binary, artifact_root / core_exec)
 
     if bundle_target == "linux-x86_64":
         runtime_dir = artifact_root / "runtime" / bundle_target

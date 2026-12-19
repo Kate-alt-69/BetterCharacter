@@ -3,6 +3,7 @@
 import importlib
 import bpy
 
+from . import core_bridge
 from . import pattern_engine
 from . import rig_builder
 from . import face_module
@@ -13,6 +14,7 @@ from . import ui_panel
 
 def _reload_modules():
 	for mod in (
+		core_bridge,
 		pattern_engine,
 		rig_builder,
 		face_module,
@@ -31,6 +33,7 @@ def register():
 
 
 def unregister():
+	core_bridge.stop_poll_timer()
 	native_launcher.unregister_stage_window()
 	if hasattr(bpy.types.Scene, "better_character"):
 		del bpy.types.Scene.better_character

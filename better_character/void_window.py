@@ -646,7 +646,7 @@ class BETTERCHAR_OT_character_stage(bpy.types.Operator):
 				obj.hide_viewport = was_hidden
 
 		wm = context.window_manager
-		if self._void_win is not None and self._void_win in wm.windows and len(wm.windows) > 1:
+		if self._void_win is not None and any(w == self._void_win for w in wm.windows) and len(wm.windows) > 1:
 			with context.temp_override(window=self._void_win):
 				try:
 					bpy.ops.wm.window_close()
@@ -705,7 +705,7 @@ class BETTERCHAR_OT_character_stage(bpy.types.Operator):
 					mir["pos"] = pat.mirror_world_point(new_pos, self._meta)
 
 	def modal(self, context, event):
-		if self._void_win is None or self._void_win not in context.window_manager.windows:
+		if self._void_win is None or not any(w == self._void_win for w in context.window_manager.windows):
 			self._cleanup_and_close(context, keep_rig=(self._stage == "POST_EDIT"))
 			return {'FINISHED'} if self._stage == "POST_EDIT" else {'CANCELLED'}
 
