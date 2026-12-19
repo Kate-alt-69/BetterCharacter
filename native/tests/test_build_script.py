@@ -28,7 +28,7 @@ class DevelopmentBuildTests(unittest.TestCase):
         self.native.mkdir()
 
         (self.native / "Cargo.toml").write_text(
-            '[package]\\nname = "better-character"\\nversion = "0.1.0"\\n',
+            '[package]\nname = "better-character"\nversion = "0.1.0"\n',
             encoding="utf-8",
         )
         (self.addon / "native_release.json").write_text(
@@ -36,11 +36,11 @@ class DevelopmentBuildTests(unittest.TestCase):
             encoding="utf-8",
         )
         (self.addon / "blender_manifest.toml").write_text(
-            'schema_version = "1.0.0"\\nid = "better_character"\\nversion = "0.1.0"\\ntype = "add-on"\\n',
+            'schema_version = "1.0.0"\nid = "better_character"\nversion = "0.1.0"\ntype = "add-on"\n',
             encoding="utf-8",
         )
         for filename in ("__init__.py", "native_launcher.py", "void_window.py"):
-            (self.addon / filename).write_text(f"# {filename}\\n", encoding="utf-8")
+            (self.addon / filename).write_text(f"# {filename}\n", encoding="utf-8")
 
         self.artifact_root = self.artifacts / "native-windows-x86_64"
         self.artifact_root.mkdir(parents=True)
