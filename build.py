@@ -381,6 +381,7 @@ def _package_prebuilt_editions(
         output_dir=resolved_output,
         version=version,
         editions=editions,
+        source_commit=os.environ.get("GITHUB_SHA", ""),
     )
     verify_release_root(
         resolved_output,
