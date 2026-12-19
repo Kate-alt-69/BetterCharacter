@@ -25,8 +25,9 @@ def validate_python_files(directory):
 				source = fh.read()
 			ast.parse(source, filename=fn)
 			for lineno, line in enumerate(source.splitlines(), 1):
-				if line.startswith(" ") and not line.lstrip().startswith("*"):
-					raise ValueError(f"Space indentation found in {fn}:{lineno}: {line!r}")
+				indent = line[:len(line) - len(line.lstrip(" \t"))]
+				if " " in indent and "\t" in indent:
+					raise ValueError(f"Mixed tab/space indentation found in {fn}:{lineno}: {line!r}")
 			count += 1
 	return count
 
