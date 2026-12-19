@@ -95,8 +95,11 @@ def _read_payload_manifest():
 
 
 def current_edition():
-    """Return the edition represented by the installed add-on package."""
-    return _read_payload_manifest()["edition"].title()
+    """Return the installed package channel/edition label shown in Blender."""
+    manifest = _read_payload_manifest()
+    if manifest.get("channel") == "development" or manifest["edition"] == "development":
+        return "Development"
+    return manifest["edition"].title()
 
 
 def _verify_packaged_files(manifest):
