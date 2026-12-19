@@ -240,6 +240,7 @@ def build_release(
             "channel": "release",
             "profile": "release",
             "tested": True,
+            "targets": list(TARGETS),
             "files": {
                 name: sha256_bytes(data)
                 for name, data in sorted(packaged_files.items())
