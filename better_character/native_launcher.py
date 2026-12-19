@@ -429,7 +429,7 @@ def load_window_module():
     """Load the bundled floating window in Complete or download it on demand in Compact."""
     config = _read_config()
     manifest = _read_payload_manifest()
-    if manifest["edition"] in {"compact", "complete"}:
+    if manifest["edition"] in {"compact", "complete", "nightly"}:
         _verify_packaged_files(manifest)
     addon_module = _addon_root() / "void_window.py"
     module_path = addon_module
