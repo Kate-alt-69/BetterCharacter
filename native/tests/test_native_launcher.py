@@ -4,6 +4,7 @@ import hashlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
@@ -77,6 +78,24 @@ class NativeLauncherTests(unittest.TestCase):
             f'v{config["version"]}-complete',
         )
         self.assertEqual(native_launcher.current_edition(), "Development")
+
+    def test_verifies_installed_addon_payload_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            module = root / "verified.py"
+            module.write_bytes(b"trusted module")
+            manifest = {
+                "files": {
+                    "verified.py": hashlib.sha256(b"trusted module").hexdigest()
+                }
+            }
+            with patch.object(native_launcher, "_addon_root", return_value=root):
+                native_launcher._verify_packaged_files(manifest)
+                module.write_bytes(b"modified module")
+                with self.assertRaisesRegex(
+                    native_launcher.NativeLaunchError, "SHA-256"
+                ):
+                    native_launcher._verify_packaged_files(manifest)
 
     def test_rejects_unknown_ui_before_install(self):
         with self.assertRaisesRegex(native_launcher.NativeLaunchError, "Unknown native UI"):

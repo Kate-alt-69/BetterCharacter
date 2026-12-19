@@ -155,7 +155,7 @@ def _request(url, accept="application/vnd.github+json"):
         headers={
             "Accept": accept,
             "User-Agent": _USER_AGENT,
-            "X-GitHub-Api-Version": "2026-03-10",
+            "X-GitHub-Api-Version": "2022-11-28",
         },
     )
     try:
@@ -413,6 +413,8 @@ def load_window_module():
     """Load the bundled floating window in Complete or download it on demand in Compact."""
     config = _read_config()
     manifest = _read_payload_manifest()
+    if manifest["edition"] in {"compact", "complete"}:
+        _verify_packaged_files(manifest)
     addon_module = _addon_root() / "void_window.py"
     module_path = addon_module
 
