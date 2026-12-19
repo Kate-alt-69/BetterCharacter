@@ -32,13 +32,31 @@ The current GPUI screen recreates the existing four-stage Character Stage contro
 
 The center viewport is currently a clearly labelled preview placeholder. The Blender IPC bridge is not implemented yet, so native controls do not modify the selected Blender mesh or rig. The original Blender-native floating Stage window remains available.
 
-### Building Studio
+### Building Studio and the Blender add-on
 
-Use the latest stable Rust toolchain and the native system dependencies required by GPUI for the target OS.
+Use the stable Rust toolchain and the native system dependencies required by GPUI for the target OS. The root build script can compile and stage the Rust sidecar, then package it with the Blender add-on.
 
-    cargo run --manifest-path native/Cargo.toml -- --ui stage
-    cargo test --manifest-path native/Cargo.toml
+    python build.py                         # local Complete development ZIP (debug sidecar)
+    python build.py dev --profile release   # local Complete development ZIP (optimized sidecar)
+    python build.py sidecar                # compile/stage only the host Rust sidecar
+    python build.py sidecar --profile debug
+    python build.py addon --edition complete --artifact-dir artifacts
+    python build.py addon --edition compact --artifact-dir artifacts
+    python build.py release --artifact-dir artifacts
+    python build.py nightly --artifact-dir artifacts
+    python build.py validate
     python -m unittest discover -s native/tests -v
+
+**Build command behavior**
+
+- `dev` (the default) builds the native sidecar for the current supported host and packages a Complete development ZIP under `dist/dev/`. It includes all Blender scripts, the floating Stage module, and the locally compiled native binary/runtime for that host. It is not a GitHub Release.
+- `sidecar` compiles only the Rust/GPUI companion and stages it under `dist/.cache/artifacts/native-<platform>/`. Linux builds also stage the required X11/xkb runtime files.
+- `addon --edition compact|complete` packages one versioned edition from an already-built three-platform artifact set.
+- `release` packages and verifies both versioned editions. Compact and Complete are published separately from tags `v<version>-compact` and `v<version>-complete`.
+- `nightly` packages **Complete only** from the three-platform artifact set. On pushes to `master`, CI uploads it as the `bettercharacter-nightly-complete` Actions artifact. It does not create a Git tag, Compact package, GitHub pre-release, or GitHub Release.
+- `--target` accepts a supported Rust target triple for `dev` and `sidecar`; those builds must run on the matching native OS/architecture. `--force-rust-build` removes the selected sidecar output before invoking Cargo.
+
+The nightly branch/source is the default GitHub source code. The Actions artifact is the downloadable, self-contained Complete build; it is intentionally separate from the versioned release pages.
 
 GPUI is pinned to a specific upstream commit in native/Cargo.toml; do not replace that pin with a floating branch without updating and testing the API.
 
@@ -91,7 +109,14 @@ The Complete GitHub Release exposes the same Studio and floating-window payloads
 
 ### Publishing
 
-The BetterCharacter Add-on Editions workflow builds the three supported Studio targets, creates both extension ZIPs, and verifies their contents and hashes on every PR. To publish both releases, manually dispatch the workflow with a version matching native/Cargo.toml, better_character/blender_manifest.toml and better_character/native_release.json, then set publish = true.
+The BetterCharacter Add-on Editions workflow builds the three supported Studio targets and verifies the Compact and Complete package contents on every PR. A push to `master` also creates a **Complete-only nightly Actions artifact**; it is not published as a GitHub Release or pre-release and has no Compact counterpart.
+
+To publish a versioned release, manually dispatch the workflow with a version matching `native/Cargo.toml`, `better_character/blender_manifest.toml` and `better_character/native_release.json`, then set `publish = true`. The workflow creates two separate GitHub Releases from distinct tags:
+
+- `v<version>-compact` — smaller add-on; downloads the current platform's Studio component and floating Stage module on demand.
+- `v<version>-complete` — self-contained add-on with every script, all Studio platform binaries and runtime sidecars.
+
+These are versioned releases, not nightly builds. The nightly package remains a GitHub Actions artifact tied to the source commit and does not create or move release tags.
 
 ## Blender installation
 
@@ -101,7 +126,7 @@ The BetterCharacter Add-on Editions workflow builds the three supported Studio t
 4. Select a character mesh and open the BetterCharacter N-panel.
 5. Choose a Studio workspace and open Studio, or open the floating Blender Stage window.
 
-To build a full-source development ZIP locally, run python build.py. It includes the Blender scripts but not the native Studio binaries; Studio is downloaded from the pinned release when launched.
+For local development, run `python build.py dev` (or simply `python build.py`). It produces a Complete development ZIP with the host's compiled Studio sidecar embedded. The local ZIP is platform-specific; use the all-platform nightly Actions artifact or a versioned Complete release for a package that contains every supported platform binary.
 
 ## Roadmap
 
