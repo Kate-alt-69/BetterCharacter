@@ -24,7 +24,7 @@ on:
         default: "0.1.0"
         type: string
       publish:
-        description: "Publish both installable Blender addon editions"
+        description: "Publish both installable Blender addon editions as separate versioned GitHub Releases"
         required: true
         default: false
         type: boolean
@@ -39,6 +39,8 @@ jobs:
   build:
     name: Build Studio ${{matrix.target}}
     runs-on: ${{matrix.os}}
+    env:
+      CARGO_TARGET_DIR: ${{github.workspace}}/dist/.cache/cargo
     strategy:
       fail-fast: false
       matrix:
@@ -46,17 +48,19 @@ jobs:
           - target: x86_64-pc-windows-msvc
             bundle_target: windows-x86_64
             os: windows-latest
-            executable: better-character.exe
           - target: x86_64-unknown-linux-gnu
             bundle_target: linux-x86_64
             os: ubuntu-22.04
-            executable: better-character
           - target: aarch64-apple-darwin
             bundle_target: macos-aarch64
             os: macos-15
-            executable: better-character
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
       - name: Install Linux development libraries
         if: runner.os == 'Linux'
         run: |
@@ -77,51 +81,28 @@ jobs:
       - name: Cache Cargo
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-          key: ${{runner.os}}-${{matrix.target}}-cargo-${{hashFiles('native/Cargo.toml')}}
+          path: dist/.cache/cargo
+          key: ${{runner.os}}-${{matrix.target}}-cargo-${{hashFiles('native/Cargo.toml', 'native/Cargo.lock')}}
           restore-keys: |
             ${{runner.os}}-${{matrix.target}}-cargo-
 
-      - name: Set up Python for addon validation
-        if: runner.os == 'Linux'
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Validate Blender add-on source and tests
+      - name: Validate add-on source and Python regression tests
         if: runner.os == 'Linux'
         run: |
+          python build.py validate
           python -m unittest discover -s native/tests -v
-          python build.py
 
       - name: Check Rust formatting
         run: cargo fmt --manifest-path native/Cargo.toml -- --check
-
-      - name: Build Studio companion
-        env:
-          RUSTFLAGS: ${{matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || ''}}
-        run: cargo build --manifest-path native/Cargo.toml --release --target ${{matrix.target}}
 
       - name: Run native tests
         if: runner.os == 'Linux'
         run: cargo test --manifest-path native/Cargo.toml --target ${{matrix.target}}
 
-      - name: Prepare Studio platform artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-          artifact_dir="artifacts/native-${{matrix.bundle_target}}"
-          mkdir -p "$artifact_dir"
-          binary="native/target/${{matrix.target}}/release/${{matrix.executable}}"
-          if [ "${{matrix.bundle_target}}" = "linux-x86_64" ]; then
-            python native/tools/stage_linux_runtime.py \
-              --binary "$binary" \
-              --runtime-dir "$artifact_dir/runtime/linux-x86_64"
-          fi
-          cp "$binary" "$artifact_dir/${{matrix.executable}}"
+      - name: Build and stage Studio sidecar
+        env:
+          RUSTFLAGS: ${{matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || ''}}
+        run: python build.py sidecar --target ${{matrix.target}} --profile release --artifact-dir artifacts
 
       - name: Upload Studio platform artifact
         uses: actions/upload-artifact@v4
@@ -132,39 +113,56 @@ jobs:
           retention-days: 7
 
   package:
-    name: Build and verify Compact and Complete editions
+    name: Build and verify add-on editions
     needs: build
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Build both Blender extension editions
+
+      - name: Check selected version for a manual release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REQUESTED_VERSION: ${{inputs.version}}
         run: |
-          version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
-          python native/tools/package_release.py \
-            --artifact-dir artifacts \
-            --repo-root . \
-            --output-dir dist \
-            --version "$version"
-      - name: Verify edition boundaries and all payload hashes
-        run: |
-          version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
-          python native/tools/verify_release_bundles.py \
-            --release-root dist \
-            --repo-root . \
-            --version "$version"
-      - name: Upload verified release bundles
+          actual_version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
+          if [ "$actual_version" != "$REQUESTED_VERSION" ]; then
+            echo "Requested release version $REQUESTED_VERSION does not match source version $actual_version."
+            exit 1
+          fi
+
+      - name: Build and verify both versioned release editions
+        run: python build.py release --artifact-dir artifacts --output-dir dist
+
+      - name: Build Complete-only nightly package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: python build.py nightly --artifact-dir artifacts --output-dir dist
+
+      - name: Upload versioned release packages for the publish jobs
         uses: actions/upload-artifact@v4
         with:
           name: bettercharacter-release-bundles
-          path: dist/
+          path: |
+            dist/compact/
+            dist/complete/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload GitHub-only Complete nightly package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bettercharacter-nightly-complete
+          path: dist/nightly/complete/
+          if-no-files-found: error
+          retention-days: 30
 
   publish-compact:
     name: Publish Compact Blender add-on
@@ -187,7 +185,7 @@ jobs:
           body: |
             Compact is the smaller BetterCharacter Blender extension.
             It includes the add-on's core scripts and downloads the separate Studio binary for the current platform and floating Stage window module only when used.
-          prerelease: true
+          prerelease: false
           files: |
             dist/compact/better_character-compact.zip
             dist/compact/SHA256SUMS
@@ -214,7 +212,7 @@ jobs:
             Complete is the self-contained BetterCharacter Blender extension.
             Its add-on ZIP includes every Python script, the floating Stage window module, Studio binaries for all supported platforms, and their staged runtime files.
             Separate Studio and Stage-window assets are also attached so Compact installations can fetch only what they need.
-          prerelease: true
+          prerelease: false
           files: |
             dist/complete/better_character-complete.zip
             dist/complete/studio-windows-x86_64.zip
