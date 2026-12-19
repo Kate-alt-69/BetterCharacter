@@ -97,10 +97,26 @@ def build_release(
     repo_root: Path,
     output_dir: Path,
     version: str,
+    *,
+    editions: tuple[str, ...] = ("compact", "complete"),
+    channel: str = "release",
 ) -> dict[str, list[Path]]:
     repo_root = repo_root.resolve()
     native_root = repo_root / "native"
     addon_root = repo_root / "better_character"
+
+    allowed_editions = {"compact", "complete"}
+    if not editions or len(set(editions)) != len(editions) or not set(editions) <= allowed_editions:
+        raise ValueError("Select one or more unique editions: compact and/or complete")
+    if "compact" in editions and "complete" not in editions:
+        # Compact downloads its platform components from the matching Complete tag.
+        # The component archives are still generated here, but the Complete edition
+        # must be published separately from this same source/version.
+        pass
+    if channel not in {"release", "nightly"}:
+        raise ValueError("Build channel must be 'release' or 'nightly'")
+    if channel == "nightly" and editions != ("complete",):
+        raise ValueError("Nightly builds are Complete-only; Compact is not a nightly edition")
 
     if _read_cargo_version(native_root) != version:
         raise ValueError("Release version must match native/Cargo.toml package version")
@@ -168,7 +184,8 @@ def build_release(
     }
 
     edition_outputs: dict[str, list[Path]] = {}
-    for edition, folder in (("compact", compact_dir), ("complete", complete_dir)):
+    for edition in editions:
+        folder = compact_dir if edition == "compact" else complete_dir
         packaged_files = _source_files(addon_root, compact=(edition == "compact"))
 
         if edition == "complete":
@@ -186,6 +203,7 @@ def build_release(
             "schema_version": 1,
             "version": version,
             "edition": edition,
+            "channel": channel,
             "files": {
                 name: sha256_bytes(data)
                 for name, data in sorted(packaged_files.items())
@@ -200,6 +218,8 @@ def build_release(
         ).encode("utf-8")
 
         addon_asset = config["editions"][edition]["addon_asset"]
+        if channel == "nightly" and edition == "complete":
+            addon_asset = "better_character-nightly-complete.zip"
         addon_path = folder / addon_asset
         _zip_entries(
             addon_path,
