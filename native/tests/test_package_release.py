@@ -51,9 +51,12 @@ class ReleasePackagingTests(unittest.TestCase):
             '[package]\nname = "better-character"\nversion = "0.1.0"\n',
             encoding="utf-8",
         )
+        (self.addon / "blender_manifest.toml").write_text(
+            'schema_version = "1.0.0"\nversion = "0.1.0"\n',
+            encoding="utf-8",
+        )
         for filename in (
             "__init__.py",
-            "blender_manifest.toml",
             "native_launcher.py",
             "native_release.json",
             "pattern_engine.py",
