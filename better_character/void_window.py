@@ -377,15 +377,46 @@ class BETTERCHAR_OT_character_stage(bpy.types.Operator):
 		self._saved_hide = {}
 		for obj in context.view_layer.objects:
 			self._saved_hide[obj.name] = obj.hide_viewport
-			if obj not in keep:
-				obj.hide_viewport = True
+			obj.hide_viewport = obj not in keep
 
 	def _frame_front(self):
+		"""Aim at the confirmed front and fit the isolated character to this viewport."""
 		rv = self._rv3d
 		rv.view_perspective = 'PERSP'
-		rv.view_location = self._bounds["center"].copy()
-		rv.view_distance = max(0.8, self._bounds["height"] * 1.55)
-		rv.view_rotation = Euler((math.radians(90.0), 0.0, math.radians(self._facing_yaw)), 'XYZ').to_quaternion()
+		rv.view_rotation = Euler(
+			(math.radians(90.0), 0.0, math.radians(self._facing_yaw)),
+			'XYZ',
+		).to_quaternion()
+
+		# The Stage has isolated the character meshes, so Frame All fits only those
+		# meshes (and the generated rig in Post-Edit). Blender calculates the
+		# distance from the viewport's real dimensions and the visible bounds.
+		try:
+			with self._void_override(bpy.context):
+				result = bpy.ops.view3d.view_all(use_all_regions=False, center=True)
+			if 'FINISHED' in result:
+				return
+		except (RuntimeError, TypeError):
+			pass
+
+		# Keep a useful fallback for unusual Blender contexts where the operator
+		# cannot run. Unlike the old height-only fit, include width and depth too.
+		if self._world_verts:
+			mins = Vector((
+				min(v.x for v in self._world_verts),
+				min(v.y for v in self._world_verts),
+				min(v.z for v in self._world_verts),
+			))
+			maxs = Vector((
+				max(v.x for v in self._world_verts),
+				max(v.y for v in self._world_verts),
+				max(v.z for v in self._world_verts),
+			))
+			rv.view_location = (mins + maxs) * 0.5
+			rv.view_distance = max(0.8, max(maxs - mins) * 1.55)
+		else:
+			rv.view_location = self._bounds["center"].copy()
+			rv.view_distance = max(0.8, self._bounds["height"] * 1.55)
 
 	def _frame_point(self, target_pos, dist_factor=0.35):
 		rv = self._rv3d
