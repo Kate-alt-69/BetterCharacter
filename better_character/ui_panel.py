@@ -1,9 +1,8 @@
-# BetterCharacter — Blender setup panel and GPUI native-stage launcher.
+# BetterCharacter — Blender setup panel and Studio / floating-window launchers.
 
 import bpy
 
 from . import native_launcher
-from . import void_window
 
 
 def _is_mesh(self, obj):
@@ -32,19 +31,9 @@ class BetterCharacterSettings(bpy.types.PropertyGroup):
 		default="AUTO",
 	)
 
-	native_distribution: bpy.props.EnumProperty(
-		name="Desktop Bundle",
-		description="Compact downloads required runtime files on demand; Complete includes bundled runtime files",
-		items=[
-			("COMPACT", "Compact", "Smaller download; required runtime files are fetched from the matching Complete release"),
-			("COMPLETE", "Complete", "Download the native executable and all bundled runtime files together"),
-		],
-		default="COMPACT",
-	)
-
 	native_ui: bpy.props.EnumProperty(
-		name="UI",
-		description="Choose which interface to open in the native companion",
+		name="Workspace",
+		description="Choose which interface to open in BetterCharacter Studio",
 		items=[
 			("stage", "Character Stage", "Front, body, hands/feet and post-edit workflow"),
 			("painting", "Painting", "Texture and weight painting workspace"),
@@ -117,26 +106,45 @@ class BetterCharacterSettings(bpy.types.PropertyGroup):
 
 
 class BETTERCHAR_OT_launch_native_stage(bpy.types.Operator):
-	"""Open the GPUI-powered Character Stage in BetterCharacter's native companion."""
+	"""Open the GPUI-powered BetterCharacter Studio companion."""
 
 	bl_idname = "better_character.launch_native_stage"
-	bl_label = "Open Native Character Stage"
+	bl_label = "Open BetterCharacter Studio"
 	bl_options = {'REGISTER'}
 
 	def execute(self, context):
-		distribution = context.scene.better_character.native_distribution.lower()
 		try:
-			native_launcher.launch_native_ui(context.scene.better_character.native_ui, distribution)
+			native_launcher.launch_native_ui(context.scene.better_character.native_ui)
 		except native_launcher.NativeLaunchError as exc:
 			self.report({'ERROR'}, str(exc))
 			return {'CANCELLED'}
 
-		self.report({'INFO'}, f"Started BetterCharacter ({distribution.title()})")
+		self.report(
+			{'INFO'},
+			f"Started BetterCharacter Studio ({native_launcher.current_edition()} edition)",
+		)
+		return {'FINISHED'}
+
+
+class BETTERCHAR_OT_launch_blender_stage(bpy.types.Operator):
+	"""Open the floating Blender-native Stage window, downloading it in Compact when needed."""
+
+	bl_idname = "better_character.launch_blender_stage"
+	bl_label = "Open Blender Stage Window"
+	bl_options = {'REGISTER'}
+
+	def execute(self, context):
+		try:
+			native_launcher.register_stage_window()
+			bpy.ops.better_character.character_stage('INVOKE_DEFAULT')
+		except Exception as exc:
+			self.report({'ERROR'}, f"Could not open the Blender Stage window: {exc}")
+			return {'CANCELLED'}
 		return {'FINISHED'}
 
 
 class BETTERCHAR_PT_autorig(bpy.types.Panel):
-	"""Blender setup panel for BetterCharacter's native GPUI Character Stage."""
+	"""Blender setup panel for BetterCharacter's Auto-Rigger and Studio companion."""
 
 	bl_label = "BetterCharacter"
 	bl_idname = "BETTERCHAR_PT_autorig"
@@ -177,28 +185,27 @@ class BETTERCHAR_PT_autorig(bpy.types.Panel):
 		col_c.prop(props, "auto_bind_weights")
 
 		box_native = layout.box()
-		box_native.label(text="Native UI", icon='WINDOW')
-		box_native.prop(props, "native_distribution", text="Bundle")
+		box_native.label(text="Studio", icon='WINDOW')
+		box_native.label(text=f"Installed edition: {native_launcher.current_edition()}")
 		box_native.prop(props, "native_ui", text="Workspace")
 		row_go = box_native.row()
 		row_go.scale_y = 1.4
 		row_go.operator(
 			BETTERCHAR_OT_launch_native_stage.bl_idname,
-			text="Open Native UI",
+			text="Open Studio",
 			icon='WINDOW',
 		)
 
 		box_native.operator(
-			void_window.BETTERCHAR_OT_character_stage.bl_idname,
-			text="Open Blender Stage (Fallback)",
+			BETTERCHAR_OT_launch_blender_stage.bl_idname,
+			text="Open Floating Blender Stage",
 			icon='VIEW3D',
 		)
 
 
 CLASSES = (
 	BetterCharacterSettings,
-	void_window.BETTERCHAR_OT_stage_action,
-	void_window.BETTERCHAR_OT_character_stage,
 	BETTERCHAR_OT_launch_native_stage,
+	BETTERCHAR_OT_launch_blender_stage,
 	BETTERCHAR_PT_autorig,
 )

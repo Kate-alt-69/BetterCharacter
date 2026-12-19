@@ -5,7 +5,6 @@ import bpy
 
 from . import pattern_engine
 from . import rig_builder
-from . import void_window
 from . import face_module
 from . import garment_module
 from . import native_launcher
@@ -16,7 +15,6 @@ def _reload_modules():
 	for mod in (
 		pattern_engine,
 		rig_builder,
-		void_window,
 		face_module,
 		garment_module,
 		native_launcher,
@@ -30,11 +28,10 @@ def register():
 	for cls in ui_panel.CLASSES:
 		bpy.utils.register_class(cls)
 	bpy.types.Scene.better_character = bpy.props.PointerProperty(type=ui_panel.BetterCharacterSettings)
-	void_window.install_header_hook()
 
 
 def unregister():
-	void_window.uninstall_header_hook()
+	native_launcher.unregister_stage_window()
 	if hasattr(bpy.types.Scene, "better_character"):
 		del bpy.types.Scene.better_character
 	for cls in reversed(ui_panel.CLASSES):

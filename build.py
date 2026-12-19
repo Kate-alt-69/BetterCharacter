@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Validate and package BetterCharacter into a Blender 4.2+ Extension zip."""
+"""Validate and package a full-source development build of the BetterCharacter extension."""
 
 import ast
+import json
 import os
 import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ADDON_DIR = os.path.join(ROOT, "better_character")
 DIST_DIR = os.path.join(ROOT, "dist")
-OUT_ZIP = os.path.join(DIST_DIR, "better_character_v0.1-beta.zip")
+CONFIG_PATH = os.path.join(ADDON_DIR, "native_release.json")
 
 
 def validate_python_files(directory):
@@ -21,9 +22,9 @@ def validate_python_files(directory):
 				continue
 			path = os.path.join(root, fn)
 			with open(path, "r", encoding="utf-8") as fh:
-				text = fh.read()
-			ast.parse(text, filename=fn)
-			for lineno, line in enumerate(text.splitlines(), 1):
+				source = fh.read()
+			ast.parse(source, filename=fn)
+			for lineno, line in enumerate(source.splitlines(), 1):
 				if line.startswith(" ") and not line.lstrip().startswith("*"):
 					raise ValueError(f"Space indentation found in {fn}:{lineno}: {line!r}")
 			count += 1
@@ -31,8 +32,11 @@ def validate_python_files(directory):
 
 
 def build_zip():
+	with open(CONFIG_PATH, "r", encoding="utf-8") as handle:
+		version = json.load(handle)["version"]
 	os.makedirs(DIST_DIR, exist_ok=True)
-	with zipfile.ZipFile(OUT_ZIP, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+	out_zip = os.path.join(DIST_DIR, f"better_character_v{version}-development.zip")
+	with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
 		for root, _, files in os.walk(ADDON_DIR):
 			if "__pycache__" in root:
 				continue
@@ -41,11 +45,12 @@ def build_zip():
 					continue
 				full = os.path.join(root, fn)
 				rel = os.path.relpath(full, ROOT)
-				zf.write(full, rel)
-	return os.path.getsize(OUT_ZIP)
+				archive.write(full, rel)
+	return out_zip, os.path.getsize(out_zip)
 
 
 if __name__ == "__main__":
 	n_files = validate_python_files(ADDON_DIR)
-	size = build_zip()
-	print(f"OK: validated {n_files} Python files -> {OUT_ZIP} ({size:,} bytes)")
+	out_zip, size = build_zip()
+	print(f"OK: validated {n_files} Python files -> {out_zip} ({size:,} bytes)")
+	print("Development package includes Python sources only; Studio is installed from its release when opened.")
