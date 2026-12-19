@@ -238,7 +238,7 @@ def build_sidecar(
         "binary_sha256": hashlib.sha256(staged_binary.read_bytes()).hexdigest(),
     }
     (artifact_root / "build-info.json").write_text(
-        json.dumps(build_info, indent=2, sort_keys=True) + "\\n",
+        json.dumps(build_info, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 
