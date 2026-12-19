@@ -49,10 +49,10 @@ Use the stable Rust toolchain and the native system dependencies required by GPU
 
 **Build command behavior**
 
-- `dev` (the default) builds the native sidecar for the current supported host and packages a Complete development ZIP under `dist/dev/`. It includes all Blender scripts, the floating Stage module, and the locally compiled native binary/runtime for that host. It is not a GitHub Release.
+- `dev` (the default) builds the native sidecar for the current supported host and packages `dist/dev/better_character-<version>-complete.zip`. The filename follows the same convention as the stable Complete edition; the local build still contains only the current host's compiled sidecar and is not a GitHub Release.
 - `sidecar` compiles only the Rust/GPUI companion and stages it under `dist/.cache/artifacts/native-<platform>/`. Linux builds also stage the required X11/xkb runtime files.
 - `addon --edition compact|complete` packages one versioned edition from an already-built three-platform artifact set.
-- `release` packages and verifies both versioned editions. Compact and Complete are published separately from tags `v<version>-compact` and `v<version>-complete`.
+- `release` packages and verifies `better_character-<version>-compact.zip` and `better_character-<version>-complete.zip`. Compact and Complete are published separately from tags `v<version>-compact` and `v<version>-complete`.
 - `nightly` packages the latest **debug/unoptimized** sidecars as a separate Nightly add-on. The CI master-push path builds each sidecar fresh with `--force-rust-build`, skips the test suite, and packages one `better_character-nightly.zip` with the Complete file layout. This command consumes the debug artifacts; it does not build the Rust targets itself.
 - `--target` accepts a supported Rust target triple for `dev` and `sidecar`; those builds must run on the matching native OS/architecture. `--force-rust-build` removes the selected sidecar output before invoking Cargo.
 
@@ -76,8 +76,8 @@ Linux Studio is built on Ubuntu 22.04 (glibc 2.35) as a compatibility baseline. 
 
 These are two different Blender extension packages, not two runtime choices for the same package. Each version has its own GitHub Release:
 
-- v0.1.0-compact publishes better_character-compact.zip.
-- v0.1.0-complete publishes better_character-complete.zip.
+- `v0.1.0-compact` publishes `better_character-0.1.0-compact.zip`.
+- `v0.1.0-complete` publishes `better_character-0.1.0-complete.zip`.
 
 ### Compact
 
@@ -128,7 +128,7 @@ These are versioned stable releases, not Nightlies. Stable Complete is optimized
 4. Select a character mesh and open the BetterCharacter N-panel.
 5. Choose a Studio workspace and open Studio, or open the floating Blender Stage window.
 
-For local development, run `python build.py dev` (or simply `python build.py`). It produces a host-specific Complete development ZIP with the locally compiled Studio sidecar embedded. The Nightly Actions artifact is also a development build, but contains debug binaries for all supported platforms. The versioned stable Complete release is a separate optimized and tested package.
+For local development, run `python build.py dev` (or simply `python build.py`). It produces `better_character-<version>-complete.zip` under `dist/dev/`, with the locally compiled Studio sidecar embedded for the current host. The Nightly Actions artifact is also a development build, but contains debug binaries for all supported platforms. The versioned stable Complete release is a separate optimized and tested package.
 
 ## Roadmap
 
