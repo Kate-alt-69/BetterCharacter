@@ -226,6 +226,22 @@ def build_sidecar(
                 "then retry."
             )
 
+    build_info = {
+        "schema_version": 1,
+        "product": "BetterCharacter Studio",
+        "target": bundle_target,
+        "rust_target": target_triple,
+        "profile": profile,
+        "version": _read_version(),
+        "source_commit": os.environ.get("GITHUB_SHA") or None,
+        "binary": executable,
+        "binary_sha256": hashlib.sha256(staged_binary.read_bytes()).hexdigest(),
+    }
+    (artifact_root / "build-info.json").write_text(
+        json.dumps(build_info, indent=2, sort_keys=True) + "\\n",
+        encoding="utf-8",
+    )
+
     print(f"Staged Studio artifact: {artifact_root}")
     return artifact_root
 
@@ -352,7 +368,6 @@ def _package_prebuilt_editions(
     output_dir: Path,
     *,
     editions: tuple[str, ...],
-    channel: str,
 ) -> dict[str, list[Path]]:
     from tools.package_release import build_release
     from tools.verify_release_bundles import verify_release_root
@@ -366,17 +381,15 @@ def _package_prebuilt_editions(
         output_dir=resolved_output,
         version=version,
         editions=editions,
-        channel=channel,
     )
     verify_release_root(
         resolved_output,
         ROOT,
         version,
         editions=editions,
-        channel=channel,
     )
     for edition, paths in outputs.items():
-        print(f"{edition.title()} {channel} package assets:")
+        print(f"{edition.title()} release package assets:")
         for path in paths:
             print(f"  {path} ({path.stat().st_size:,} bytes)")
     return outputs
@@ -424,7 +437,6 @@ def _build_addon(args: argparse.Namespace) -> int:
         args.artifact_dir,
         args.output_dir,
         editions=(args.edition,),
-        channel="release",
     )
     return 0
 
@@ -435,20 +447,32 @@ def _build_release(args: argparse.Namespace) -> int:
         args.artifact_dir,
         args.output_dir,
         editions=("compact", "complete"),
-        channel="release",
     )
     return 0
 
 
 def _build_nightly(args: argparse.Namespace) -> int:
-    _read_version()
-    _package_prebuilt_editions(
-        args.artifact_dir,
-        _resolve_path(args.output_dir) / "nightly",
-        editions=("complete",),
-        channel="nightly",
+    from tools.package_release import build_nightly
+    from tools.verify_release_bundles import verify_nightly_bundle
+
+    version = _read_version()
+    output_dir = _resolve_path(args.output_dir) / "nightly"
+    addon_path, checksum_path = build_nightly(
+        _resolve_path(args.artifact_dir),
+        ROOT,
+        output_dir,
+        version,
+        source_commit=os.environ.get("GITHUB_SHA", ""),
     )
-    print("Nightly output contains Complete only. No Compact package, Git tag, pre-release or GitHub Release is created.")
+    verify_nightly_bundle(
+        addon_path,
+        ROOT,
+        version,
+        source_commit=os.environ.get("GITHUB_SHA", ""),
+    )
+    print(f"Nightly package: {addon_path}")
+    print(f"Nightly checksum: {checksum_path}")
+    print("Nightly is a fresh, unoptimized debug build in the Complete layout; no tests or stable release publishing are performed.")
     return 0
 
 
@@ -464,7 +488,7 @@ def main() -> int:
         help=(
             "dev (default): compile a local debug sidecar and package Complete; "
             "sidecar: compile/stage Rust only; addon: package one versioned edition; "
-            "nightly: package Complete only; release: package Compact and Complete; "
+            "nightly: package the latest unoptimized debug build in Complete layout; release: package stable Compact and Complete; "
             "validate: check add-on Python and version metadata."
         ),
     )
