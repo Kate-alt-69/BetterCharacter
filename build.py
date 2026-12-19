@@ -546,7 +546,7 @@ def main() -> int:
             return _build_addon(args)
         if args.mode == "nightly":
             if args.target or args.profile or args.force_rust_build or args.edition:
-                raise ValueError("nightly packages all supported targets and Complete only")
+                raise ValueError("nightly packages an existing three-platform debug artifact set in the Complete layout")
             return _build_nightly(args)
         if args.mode == "release":
             if args.target or args.profile or args.force_rust_build or args.edition:
