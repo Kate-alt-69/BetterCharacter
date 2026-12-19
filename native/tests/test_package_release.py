@@ -33,11 +33,11 @@ class ReleasePackagingTests(unittest.TestCase):
             "editions": {
                 "compact": {
                     "tag": "v0.1.0-compact",
-                    "addon_asset": "better_character-compact.zip",
+                    "addon_asset": "better_character-{version}-compact.zip",
                 },
                 "complete": {
                     "tag": "v0.1.0-complete",
-                    "addon_asset": "better_character-complete.zip",
+                    "addon_asset": "better_character-{version}-complete.zip",
                 },
             },
             "components": {
@@ -102,8 +102,8 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertEqual(set(outputs), {"compact", "complete"})
         verify_release_root(self.output, self.repo, "0.1.0")
 
-        compact_zip = self.output / "compact" / "better_character-compact.zip"
-        complete_zip = self.output / "complete" / "better_character-complete.zip"
+        compact_zip = self.output / "compact" / "better_character-0.1.0-compact.zip"
+        complete_zip = self.output / "complete" / "better_character-0.1.0-complete.zip"
         compact_members = self.members(compact_zip)
         complete_members = self.members(complete_zip)
 
@@ -125,7 +125,7 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertIn(f"studio-{target}.zip", complete_assets)
 
         compact_assets = {path.name for path in outputs["compact"]}
-        self.assertEqual(compact_assets, {"better_character-compact.zip", "SHA256SUMS"})
+        self.assertEqual(compact_assets, {"better_character-0.1.0-compact.zip", "SHA256SUMS"})
 
     def test_nightly_is_a_distinct_untested_debug_build_with_complete_layout(self):
         for target, executable in TARGETS.items():
