@@ -68,7 +68,6 @@ def verify_release_root(
     version: str,
     *,
     editions: tuple[str, ...] = ("compact", "complete"),
-    channel: str = "release",
 ) -> dict:
     if not editions or len(set(editions)) != len(editions):
         raise ValueError("Select one or more unique editions to verify")
@@ -78,11 +77,6 @@ def verify_release_root(
         # Compact assets are validated against the matching Complete component archives.
         # A compact-only verification does not require the Complete add-on ZIP itself.
         pass
-    if channel not in {"release", "nightly"}:
-        raise ValueError("Build channel must be 'release' or 'nightly'")
-    if channel == "nightly" and editions != ("complete",):
-        raise ValueError("Nightly verification is Complete-only")
-
     addon_root = repo_root / "better_character"
     config = json.loads((addon_root / "native_release.json").read_text(encoding="utf-8"))
     if config.get("version") != version:
@@ -104,9 +98,6 @@ def verify_release_root(
     for edition in editions:
         folder = release_root / edition
         addon_asset = config["editions"][edition]["addon_asset"]
-        if channel == "nightly" and edition == "complete":
-            addon_asset = "better_character-nightly-complete.zip"
-
         expected_assets = [addon_asset]
         if edition == "complete":
             expected_assets += [
@@ -148,9 +139,12 @@ def verify_release_root(
             manifest.get("schema_version") != 1
             or manifest.get("version") != version
             or manifest.get("edition") != edition
-            or manifest.get("channel", "release") != channel
+            or manifest.get("layout") != edition
+            or manifest.get("channel") != "release"
+            or manifest.get("profile") != "release"
+            or manifest.get("tested") is not True
         ):
-            raise RuntimeError(f"{edition} payload manifest has the wrong edition/version/channel")
+            raise RuntimeError(f"{edition} payload manifest is not a tested stable release build")
 
         expected_source_set = compact_files if edition == "compact" else source_files
         missing = sorted(expected_source_set - set(packaged))
@@ -250,13 +244,129 @@ def verify_release_root(
                 "Complete's embedded floating Stage module differs from its component asset"
             )
 
-    if channel == "nightly":
-        print("Nightly is Complete-only and is not a GitHub Release or pre-release.")
-    elif set(editions) == {"compact", "complete"}:
-        print("Both versioned editions and all on-demand components passed SHA-256 verification.")
+    if set(editions) == {"compact", "complete"}:
+        print("Both stable versioned editions and all on-demand components passed SHA-256 verification.")
     else:
-        print(f"The {editions[0].title()} edition and its component assets passed SHA-256 verification.")
+        print(f"The stable {editions[0].title()} edition and its component assets passed SHA-256 verification.")
     return all_manifests
+
+
+def verify_nightly_bundle(
+    bundle_path: Path,
+    repo_root: Path,
+    version: str,
+    *,
+    source_commit: str = "",
+) -> dict:
+    """Verify a distinct untested Nightly package that uses Complete's file layout."""
+    addon_root = repo_root / "better_character"
+    config = json.loads((addon_root / "native_release.json").read_text(encoding="utf-8"))
+    if config.get("version") != version:
+        raise RuntimeError("Nightly source version does not match native_release.json")
+    if not bundle_path.is_file():
+        raise FileNotFoundError(f"Nightly ZIP does not exist: {bundle_path}")
+
+    addon_zip = _read_zip(bundle_path)
+    prefix = "better_character/"
+    if not addon_zip or not all(name.startswith(prefix) for name in addon_zip):
+        raise RuntimeError("Nightly ZIP must contain exactly one top-level better_character/ folder")
+    packaged = {name[len(prefix):]: data for name, data in addon_zip.items()}
+
+    payload_raw = packaged.pop("payload_manifest.json", None)
+    if payload_raw is None:
+        raise RuntimeError("Nightly ZIP is missing payload_manifest.json")
+    manifest = json.loads(payload_raw.decode("utf-8"))
+    if (
+        manifest.get("schema_version") != 1
+        or manifest.get("version") != version
+        or manifest.get("edition") != "nightly"
+        or manifest.get("layout") != "complete"
+        or manifest.get("channel") != "nightly"
+        or manifest.get("profile") != "debug"
+        or manifest.get("tested") is not False
+        or set(manifest.get("targets", [])) != set(TARGETS)
+    ):
+        raise RuntimeError("Nightly manifest is not an untested debug build with the Complete layout")
+    if source_commit and manifest.get("source_commit") != source_commit:
+        raise RuntimeError("Nightly source commit does not match the workflow commit")
+    if set(manifest.get("components", {}).get("studio", {})) != set(TARGETS):
+        raise RuntimeError("Nightly manifest does not include every supported Studio target")
+
+    try:
+        blender_manifest = tomllib.loads(packaged["blender_manifest.toml"].decode("utf-8"))
+    except (KeyError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise RuntimeError(f"Nightly Blender extension manifest is invalid: {exc}") from exc
+    if (
+        blender_manifest.get("id") != "better_character"
+        or blender_manifest.get("version") != version
+        or blender_manifest.get("type") != "add-on"
+    ):
+        raise RuntimeError("Nightly ZIP does not contain the matching Blender extension manifest")
+    if "__init__.py" not in packaged or "void_window.py" not in packaged:
+        raise RuntimeError("Nightly Complete layout is missing its add-on entry point or Stage module")
+
+    source_files = {
+        path.relative_to(addon_root).as_posix()
+        for path in addon_root.rglob("*")
+        if path.is_file()
+        and not path.is_symlink()
+        and "__pycache__" not in path.parts
+        and path.suffix not in {".pyc", ".pyo"}
+        and path.name != "payload_manifest.json"
+        and not path.relative_to(addon_root).as_posix().startswith("native/")
+    }
+    if not source_files <= set(packaged):
+        raise RuntimeError(
+            "Nightly ZIP is missing add-on source files: "
+            + ", ".join(sorted(source_files - set(packaged)))
+        )
+
+    expected_native_files = set()
+    for target, executable_name in TARGETS.items():
+        component = manifest["components"]["studio"][target]
+        members = component.get("members", {})
+        expected_binary = f"bin/{target}/{executable_name}"
+        if expected_binary not in members:
+            raise RuntimeError(f"Nightly component manifest is missing the {target} executable")
+        for member, digest in members.items():
+            if not isinstance(digest, str) or len(digest) != 64:
+                raise RuntimeError(f"Nightly component manifest has an invalid digest: {member}")
+            packaged_member = f"native/{member}"
+            if packaged_member not in packaged:
+                raise RuntimeError(f"Nightly ZIP is missing embedded Studio payload: {packaged_member}")
+            if sha256(packaged[packaged_member]) != digest:
+                raise RuntimeError(f"Nightly Studio payload hash mismatch: {packaged_member}")
+            expected_native_files.add(packaged_member)
+
+    stage_members = manifest["components"].get("stage_window", {}).get("members", {})
+    if stage_members.get("void_window.py") != sha256(packaged["void_window.py"]):
+        raise RuntimeError("Nightly floating Stage module does not match its manifest")
+
+    expected_files = source_files | expected_native_files
+    if set(packaged) != expected_files:
+        missing = sorted(expected_files - set(packaged))
+        unexpected = sorted(set(packaged) - expected_files)
+        raise RuntimeError(
+            f"Nightly Complete layout has unexpected payload files (missing: {missing}; unexpected: {unexpected})"
+        )
+
+    hashes = manifest.get("files")
+    if not isinstance(hashes, dict) or set(hashes) != expected_files:
+        raise RuntimeError("Nightly payload hash list does not exactly match its ZIP files")
+    for name, data in packaged.items():
+        if sha256(data) != hashes[name]:
+            raise RuntimeError(f"Nightly add-on payload hash mismatch: {name}")
+
+    checksum_file = bundle_path.parent / "SHA256SUMS"
+    if checksum_file.is_file():
+        expected_line = f"{hashlib.sha256(bundle_path.read_bytes()).hexdigest()}  {bundle_path.name}"
+        if checksum_file.read_text(encoding="utf-8").strip() != expected_line:
+            raise RuntimeError("Nightly SHA256SUMS does not match its ZIP")
+    print(
+        f"Nightly: {bundle_path.name} ({bundle_path.stat().st_size:,} bytes); "
+        f"{len(packaged)} payload files; Complete layout; debug; tests not run."
+    )
+    return manifest
 
 
 def main() -> int:
@@ -265,14 +375,12 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--version", required=True)
     parser.add_argument("--edition", action="append", choices=("compact", "complete"))
-    parser.add_argument("--channel", choices=("release", "nightly"), default="release")
     args = parser.parse_args()
     verify_release_root(
         args.release_root,
         args.repo_root,
         args.version,
         editions=tuple(args.edition or ("compact", "complete")),
-        channel=args.channel,
     )
     return 0
 
