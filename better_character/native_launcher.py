@@ -21,6 +21,11 @@ _USER_AGENT = "BetterCharacter-Blender-Extension/0.2.0"
 _CHUNK_SIZE = 1024 * 1024
 _ALLOWED_UIS = {"stage", "painting", "garments", "states", "post-edit"}
 _WINDOW_MODULE_NAME = (__package__ or "better_character") + ".void_window"
+_SUPPORTED_STUDIO_TARGETS = {
+    "windows-x86_64": "better-character.exe",
+    "linux-x86_64": "better-character",
+    "macos-aarch64": "better-character",
+}
 
 
 class NativeLaunchError(RuntimeError):
@@ -51,6 +56,52 @@ def _addon_root():
     return Path(__file__).resolve().parent
 
 
+def _validate_embedded_studio_targets(manifest, expected_targets, label):
+    """Reject packages that claim a layout without embedding every declared target."""
+    targets = manifest.get("targets")
+    components = manifest.get("components", {})
+    studios = components.get("studio")
+    files = manifest.get("files", {})
+    if (
+        not isinstance(targets, list)
+        or len(targets) != len(expected_targets)
+        or set(targets) != set(expected_targets)
+        or not isinstance(studios, dict)
+        or set(studios) != set(expected_targets)
+    ):
+        raise NativeLaunchError(
+            f"{label} package does not declare exactly the required Studio platforms"
+        )
+
+    for target in expected_targets:
+        component = studios[target]
+        members = component.get("members") if isinstance(component, dict) else None
+        executable = _SUPPORTED_STUDIO_TARGETS[target]
+        binary_member = f"bin/{target}/{executable}"
+        if not isinstance(members, dict) or binary_member not in members:
+            raise NativeLaunchError(
+                f"{label} package is missing the {target} Studio executable manifest entry"
+            )
+        for member, digest in members.items():
+            packaged_name = f"native/{member}"
+            if (
+                not isinstance(digest, str)
+                or len(digest) != 64
+                or files.get(packaged_name) != digest
+            ):
+                raise NativeLaunchError(
+                    f"{label} package is missing or has inconsistent hashes for {packaged_name}"
+                )
+
+    stage_members = components.get("stage_window", {}).get("members", {})
+    if (
+        not isinstance(stage_members, dict)
+        or not isinstance(stage_members.get("void_window.py"), str)
+        or files.get("void_window.py") != stage_members.get("void_window.py")
+    ):
+        raise NativeLaunchError(f"{label} package is missing its verified floating Stage module")
+
+
 def _read_payload_manifest():
     path = _addon_root() / "payload_manifest.json"
     if not path.is_file():
@@ -70,7 +121,7 @@ def _read_payload_manifest():
     if (
         manifest.get("schema_version") != 1
         or manifest.get("version") != _read_config()["version"]
-        or manifest.get("edition") not in {"compact", "complete", "nightly"}
+        or manifest.get("edition") not in {"development", "compact", "complete", "nightly"}
         or not isinstance(manifest.get("files"), dict)
         or not isinstance(manifest.get("components"), dict)
     ):
@@ -87,10 +138,31 @@ def _read_payload_manifest():
             or manifest.get("tested") is not False
         ):
             raise NativeLaunchError("Nightly payload must be an untested debug build with the Complete layout")
-    elif edition in {"compact", "complete"}:
-        allowed_channels = {"release"} if edition == "compact" else {"release", "development"}
-        if channel not in allowed_channels or layout != edition:
-            raise NativeLaunchError("Stable add-on edition has an invalid channel/layout combination")
+        _validate_embedded_studio_targets(manifest, set(_SUPPORTED_STUDIO_TARGETS), "Nightly")
+    elif edition == "complete":
+        if (
+            channel != "release"
+            or layout != "complete"
+            or manifest.get("profile") != "release"
+            or manifest.get("tested") is not True
+        ):
+            raise NativeLaunchError("Stable Complete edition must be an optimized, tested release build")
+        _validate_embedded_studio_targets(manifest, set(_SUPPORTED_STUDIO_TARGETS), "Complete")
+    elif edition == "compact":
+        if channel != "release" or layout != "compact":
+            raise NativeLaunchError("Stable Compact edition has an invalid channel/layout combination")
+    elif edition == "development":
+        if (
+            channel != "development"
+            or layout != "host"
+            or manifest.get("profile") not in {"debug", "release"}
+            or manifest.get("tested") is not False
+        ):
+            raise NativeLaunchError("Local development package must be an untested host-only build")
+        targets = manifest.get("targets")
+        if not isinstance(targets, list) or len(targets) != 1 or targets[0] not in _SUPPORTED_STUDIO_TARGETS:
+            raise NativeLaunchError("Local development package must contain exactly one supported host target")
+        _validate_embedded_studio_targets(manifest, set(targets), "Development")
     return manifest
 
 
@@ -352,14 +424,16 @@ def ensure_native_binary():
     config = _read_config()
     manifest = _read_payload_manifest()
     edition = manifest["edition"]
-    if edition in {"compact", "complete", "nightly"}:
+    bundled_development = edition == "development" and manifest.get("channel") == "development"
+    is_embedded_package = edition in {"complete", "nightly"} or bundled_development
+    if edition in {"compact", "complete", "nightly"} or bundled_development:
         _verify_packaged_files(manifest)
 
     target = _target_name()
     executable_name = _executable_name()
     addon_root = _addon_root()
 
-    if edition in {"complete", "nightly"}:
+    if is_embedded_package:
         binary = addon_root / "native" / "bin" / target / executable_name
         if not binary.is_file():
             raise NativeLaunchError(f"{edition.title()} package is missing its bundled Studio binary for {target}")
@@ -432,7 +506,9 @@ def load_window_module():
     """Load the bundled floating window in Complete or download it on demand in Compact."""
     config = _read_config()
     manifest = _read_payload_manifest()
-    if manifest["edition"] in {"compact", "complete", "nightly"}:
+    if manifest["edition"] in {"compact", "complete", "nightly"} or (
+        manifest["edition"] == "development" and manifest.get("channel") == "development"
+    ):
         _verify_packaged_files(manifest)
     addon_module = _addon_root() / "void_window.py"
     module_path = addon_module
