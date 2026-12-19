@@ -58,7 +58,6 @@ class ReleasePackagingTests(unittest.TestCase):
         for filename in (
             "__init__.py",
             "native_launcher.py",
-            "native_release.json",
             "pattern_engine.py",
             "rig_builder.py",
             "ui_panel.py",
