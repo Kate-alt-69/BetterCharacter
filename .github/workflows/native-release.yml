@@ -213,7 +213,7 @@ jobs:
             This smaller add-on downloads the current platform's Studio binary and the floating Stage module only when requested.
           prerelease: false
           files: |
-            dist/compact/better_character-compact.zip
+            dist/compact/better_character-${{inputs.version}}-compact.zip
             dist/compact/SHA256SUMS
 
   publish-complete:
@@ -240,7 +240,7 @@ jobs:
             Separate Studio and Stage-window assets are attached for Compact installations.
           prerelease: false
           files: |
-            dist/complete/better_character-complete.zip
+            dist/complete/better_character-${{inputs.version}}-complete.zip
             dist/complete/studio-windows-x86_64.zip
             dist/complete/studio-linux-x86_64.zip
             dist/complete/studio-macos-aarch64.zip
