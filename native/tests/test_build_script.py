@@ -65,6 +65,7 @@ class DevelopmentBuildTests(unittest.TestCase):
                 "debug",
             )
 
+        self.assertEqual(output.name, "better_character-0.1.0-complete.zip")
         with zipfile.ZipFile(output, "r") as archive:
             members = set(archive.namelist())
             manifest = json.loads(archive.read("better_character/payload_manifest.json"))
