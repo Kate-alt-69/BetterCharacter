@@ -36,8 +36,8 @@ The center viewport is currently a clearly labelled preview placeholder. The Ble
 
 Use the stable Rust toolchain and the native system dependencies required by GPUI for the target OS. The root build script can compile and stage the Rust sidecar, then package it with the Blender add-on.
 
-    python build.py                         # local Complete development ZIP (debug sidecar)
-    python build.py dev --profile release   # local Complete development ZIP (optimized sidecar)
+    python build.py                         # local host-only development ZIP (debug sidecar)
+    python build.py dev --profile release   # local host-only development ZIP (optimized sidecar)
     python build.py sidecar                # compile/stage only the host Rust sidecar
     python build.py sidecar --profile debug
     python build.py addon --edition complete --artifact-dir artifacts
@@ -49,12 +49,12 @@ Use the stable Rust toolchain and the native system dependencies required by GPU
 
 **Build command behavior**
 
-- `dev` (the default) builds the native sidecar for the current supported host and packages `dist/dev/better_character-<version>-complete.zip`. The filename follows the same convention as the stable Complete edition; the local build still contains only the current host's compiled sidecar and is not a GitHub Release.
+- `dev` (the default) builds only the current host's native sidecar and packages `dist/dev/better_character-<version>-dev.zip`. This is a host-only development package, **not** a Complete edition, and is not a GitHub Release.
 - `sidecar` compiles only the Rust/GPUI companion and stages it under `dist/.cache/artifacts/native-<platform>/`. Linux builds also stage the required X11/xkb runtime files.
-- `addon --edition compact|complete` packages one versioned edition from an already-built three-platform artifact set.
-- `release` packages and verifies `better_character-<version>-compact.zip` and `better_character-<version>-complete.zip`. Compact and Complete are published separately from tags `v<version>-compact` and `v<version>-complete`.
+- `addon --edition compact|complete` packages one versioned edition from prebuilt Studio artifacts. Complete packaging requires the Windows x64, Linux x64, and macOS Apple Silicon binaries; it fails rather than silently producing a host-only Complete package.
+- `release` packages and verifies `better_character-<version>-compact.zip` and `better_character-<version>-complete.zip`. The CI matrix first compiles Studio on native Windows, Linux, and macOS runners, then Complete embeds all three binaries and their required runtime sidecars. Compact and Complete are published separately from tags `v<version>-compact` and `v<version>-complete`.
 - `nightly` packages the latest **debug/unoptimized** sidecars as a separate Nightly add-on. The CI master-push path builds each sidecar fresh with `--force-rust-build`, skips the test suite, and packages one `better_character-nightly.zip` with the Complete file layout. This command consumes the debug artifacts; it does not build the Rust targets itself.
-- `--target` accepts a supported Rust target triple for `dev` and `sidecar`; those builds must run on the matching native OS/architecture. `--force-rust-build` removes the selected sidecar output before invoking Cargo.
+- `--target` accepts a supported Rust target triple for `dev` and `sidecar`; those builds must run on the matching native OS/architecture. A single local `dev` build deliberately creates only a host development package. The multi-platform Complete and Nightly packages are assembled from separate native-runner builds. `--force-rust-build` removes the selected sidecar output before invoking Cargo.
 
 **Nightly is not the stable Complete edition.** It is the latest source update packaged as a development build: `edition = nightly`, `layout = complete`, `profile = debug`, and `tested = false`. It embeds the full add-on scripts, floating Stage module, and all three platform Studio binaries/runtime sidecars, but the Rust binaries are unoptimized and the test suite is deliberately not run. The Blender launcher identifies it as **Nightly** and runs the embedded binary without consulting a stable release tag.
 
@@ -128,7 +128,7 @@ These are versioned stable releases, not Nightlies. Stable Complete is optimized
 4. Select a character mesh and open the BetterCharacter N-panel.
 5. Choose a Studio workspace and open Studio, or open the floating Blender Stage window.
 
-For local development, run `python build.py dev` (or simply `python build.py`). It produces `better_character-<version>-complete.zip` under `dist/dev/`, with the locally compiled Studio sidecar embedded for the current host. The Nightly Actions artifact is also a development build, but contains debug binaries for all supported platforms. The versioned stable Complete release is a separate optimized and tested package.
+For local development, run `python build.py dev` (or simply `python build.py`). It produces `better_character-<version>-dev.zip` under `dist/dev/`, with the locally compiled Studio sidecar embedded for the current host. It is intentionally not named Complete because it contains only that host's binary. The stable Complete and Nightly packages contain the Windows, Linux, and macOS binaries. The Nightly Actions artifact is also a development build, but contains debug binaries for all supported platforms. The versioned stable Complete release is a separate optimized and tested package.
 
 ## Roadmap
 
