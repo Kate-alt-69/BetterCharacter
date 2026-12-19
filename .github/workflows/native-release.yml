@@ -1,4 +1,4 @@
-name: Native GPUI Companion
+name: BetterCharacter Add-on Editions
 
 on:
   push:
@@ -6,7 +6,6 @@ on:
     paths:
       - "native/**"
       - "better_character/**"
-      - "better_character/native_release.json"
       - "README.md"
       - "build.py"
       - ".github/workflows/native-release.yml"
@@ -20,12 +19,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Native companion version (must match native/Cargo.toml and native_release.json)"
+        description: "Release version (must match Cargo.toml, blender_manifest.toml, and native_release.json)"
         required: true
         default: "0.1.0"
         type: string
       publish:
-        description: "Publish both Compact and Complete GitHub Releases"
+        description: "Publish the Compact and Complete Blender add-on releases"
         required: true
         default: false
         type: boolean
@@ -33,13 +32,9 @@ on:
 permissions:
   contents: read
 
-env:
-  # The BetterCharacter repository uses SHA-256 Git object IDs.
-  GIT_DEFAULT_HASH: sha256
-
 jobs:
   build:
-    name: Build ${{ matrix.target }}
+    name: Build Studio ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -88,7 +83,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ matrix.target }}-cargo-
 
-      - name: Test release packaging and launcher
+      - name: Validate Blender add-on source and tests
         if: runner.os == 'Linux'
         run: |
           python -m unittest discover -s native/tests -v
@@ -97,9 +92,8 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --manifest-path native/Cargo.toml -- --check
 
-      - name: Build native companion
+      - name: Build Studio companion
         env:
-          # Avoid requiring a separately installed MSVC runtime DLL on Windows.
           RUSTFLAGS: ${{ matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || '' }}
         run: cargo build --manifest-path native/Cargo.toml --release --target ${{ matrix.target }}
 
@@ -107,23 +101,21 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo test --manifest-path native/Cargo.toml --target ${{ matrix.target }}
 
-      - name: Prepare platform artifact
+      - name: Prepare Studio platform artifact
         shell: bash
         run: |
           set -euo pipefail
           artifact_dir="artifacts/native-${{ matrix.bundle_target }}"
           mkdir -p "$artifact_dir"
           binary="native/target/${{ matrix.target }}/release/${{ matrix.executable }}"
-
           if [ "${{ matrix.bundle_target }}" = "linux-x86_64" ]; then
             python native/tools/stage_linux_runtime.py \
               --binary "$binary" \
               --runtime-dir "$artifact_dir/runtime/linux-x86_64"
           fi
-
           cp "$binary" "$artifact_dir/${{ matrix.executable }}"
 
-      - name: Upload target binary and staged runtime
+      - name: Upload Studio platform artifact
         uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.bundle_target }}
@@ -131,94 +123,75 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  validate-packages:
-    name: Validate Compact and Complete bundles
+  package:
+    name: Build and verify Compact and Complete editions
     needs: build
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           path: artifacts
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
-      - name: Build both distribution bundles
-        shell: bash
+      - name: Build both Blender extension editions
         run: |
-          set -euo pipefail
           version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
-          for channel in compact complete; do
-            python native/tools/package_release.py \
-              --artifact-dir artifacts \
-              --native-root native \
-              --output-dir "dist/$channel" \
-              --version "$version" \
-              --channel "$channel"
-          done
-          python native/tools/verify_release_bundles.py --release-root dist --version "$version"
+          python native/tools/package_release.py \
+            --artifact-dir artifacts \
+            --repo-root . \
+            --output-dir dist \
+            --version "$version"
+      - name: Verify edition boundaries and all payload hashes
+        run: |
+          version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
+          python native/tools/verify_release_bundles.py \
+            --release-root dist \
+            --repo-root . \
+            --version "$version"
+      - name: Upload verified release bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: bettercharacter-release-bundles
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
-    name: Publish ${{ matrix.channel }} release
+    name: Publish ${{ matrix.edition }} Blender add-on
     permissions:
       contents: write
     if: github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: [build, validate-packages]
+    needs: package
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        channel: [compact, complete]
+        edition: [compact, complete]
     steps:
       - uses: actions/checkout@v4
-
-      - name: Download all platform binaries
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: artifacts
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Build release bundles
-        run: |
-          python native/tools/package_release.py \
-            --artifact-dir artifacts \
-            --native-root native \
-            --output-dir "dist/${{ matrix.channel }}" \
-            --version "${{ inputs.version }}" \
-            --channel "${{ matrix.channel }}"
-
+          name: bettercharacter-release-bundles
+          path: dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ inputs.version }}-${{ matrix.channel }}
+          tag_name: v${{ inputs.version }}-${{ matrix.edition }}
           target_commitish: ${{ github.sha }}
-          name: BetterCharacter v${{ inputs.version }} - ${{ matrix.channel }}
+          name: BetterCharacter v${{ inputs.version }} - ${{ matrix.edition }}
           body: |
-            BetterCharacter native GPUI companion.
+            BetterCharacter Blender 4.2+ extension.
 
-            Distribution: **${{ matrix.channel }}**
+            ${{ matrix.edition == 'compact' && 'Compact is the small add-on edition. It downloads the separate Studio application for the current platform when Native UI is first opened, and downloads the floating Blender Stage window module only when the Blender fallback is opened. No unused platform binaries are downloaded.' || 'Complete is the self-contained add-on edition. The extension ZIP includes all Python scripts, the floating Blender Stage window module, Studio binaries for Windows x64, Linux x64 and macOS Apple Silicon, and the staged runtime files required by those binaries.' }}
 
-            Assets:
-            - bin.zip: small versioned index containing the platform manifest.
-            - bin-windows-x86_64.zip: Windows x64 payload.
-            - bin-linux-x86_64.zip: Linux x64 payload.
-            - bin-macos-aarch64.zip: macOS Apple Silicon payload.
-            - bin.sha.zip: SHA-256 manifest for the index, each platform archive, and every file inside them.
-
-            The Blender extension downloads only the current platform archive. Compact contains that platform's executable and fetches declared sidecars from the matching Complete release only when needed. Complete includes those sidecars in the same platform archive.
+            Install the matching ZIP from this release using Blender Preferences → Get Extensions → Install from Disk.
           prerelease: true
           files: |
-            dist/${{ matrix.channel }}/bin.zip
-            dist/${{ matrix.channel }}/bin-windows-x86_64.zip
-            dist/${{ matrix.channel }}/bin-linux-x86_64.zip
-            dist/${{ matrix.channel }}/bin-macos-aarch64.zip
-            dist/${{ matrix.channel }}/bin.sha.zip
+            dist/${{ matrix.edition }}/better_character-${{ matrix.edition }}.zip
+            dist/${{ matrix.edition }}/SHA256SUMS
+            ${{ matrix.edition == 'complete' && 'dist/complete/studio-windows-x86_64.zip' || '' }}
+            ${{ matrix.edition == 'complete' && 'dist/complete/studio-linux-x86_64.zip' || '' }}
+            ${{ matrix.edition == 'complete' && 'dist/complete/studio-macos-aarch64.zip' || '' }}
+            ${{ matrix.edition == 'complete' && 'dist/complete/stage-window.zip' || '' }}
