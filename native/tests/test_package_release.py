@@ -77,7 +77,10 @@ class ReleasePackagingTests(unittest.TestCase):
                 json.dumps({
                     "schema_version": 1,
                     "target": target,
+                    "binary": executable,
                     "profile": "release",
+                    "version": "0.1.0",
+                    "source_commit": None,
                     "binary_sha256": hashlib.sha256(binary_payload).hexdigest(),
                 }),
                 encoding="utf-8",
@@ -130,6 +133,7 @@ class ReleasePackagingTests(unittest.TestCase):
             metadata_path = folder / "build-info.json"
             metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
             metadata["profile"] = "debug"
+            metadata["source_commit"] = "a" * 40
             metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
 
         nightly_dir = self.output / "nightly"
