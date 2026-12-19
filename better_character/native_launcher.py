@@ -233,9 +233,9 @@ def _safe_member_path(name):
 
 
 def _verify_archive(bundle_path, component):
-    expected = component.get("members")
-    if not isinstance(expected, dict) or not expected:
-        raise NativeLaunchError("Component manifest has no file hashes")
+    expected = component.get("members") or {}
+    if not isinstance(expected, dict):
+        raise NativeLaunchError("Component manifest has an invalid file list")
     try:
         with zipfile.ZipFile(bundle_path, "r") as archive:
             infos = {}
@@ -246,15 +246,17 @@ def _verify_archive(bundle_path, component):
                 if info.filename in infos:
                     raise NativeLaunchError(f"Component archive contains a duplicate file: {info.filename}")
                 infos[info.filename] = info
-            if set(infos) != set(expected):
+            if expected and set(infos) != set(expected):
                 missing = sorted(set(infos) - set(expected))
                 extra = sorted(set(expected) - set(infos))
                 raise NativeLaunchError(
                     f"Component file list does not match its manifest (missing hashes: {missing}; absent files: {extra})"
                 )
             for name, info in infos.items():
-                if hashlib.sha256(archive.read(info)).hexdigest() != expected[name]:
+                if expected and hashlib.sha256(archive.read(info)).hexdigest() != expected[name]:
                     raise NativeLaunchError(f"Component file failed SHA-256 validation: {name}")
+            if not infos:
+                raise NativeLaunchError("Component archive is empty")
     except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
         if isinstance(exc, NativeLaunchError):
             raise
@@ -277,18 +279,26 @@ def _download_component(component, tag, work_dir):
 
 def _extract_archive(bundle_path, component, destination_root):
     destination_root = Path(destination_root).resolve()
-    expected = component["members"]
+    expected = component.get("members") or {}
     extracted = []
     try:
         with zipfile.ZipFile(bundle_path, "r") as archive:
-            for name in sorted(expected):
+            infos = {
+                info.filename: info
+                for info in archive.infolist()
+                if not info.is_dir()
+            }
+            names = sorted(expected) if expected else sorted(infos)
+            for name in names:
+                if name not in infos:
+                    raise NativeLaunchError(f"Component archive is missing {name}")
                 member = _safe_member_path(name)
                 destination = destination_root.joinpath(*member.parts)
                 resolved = destination.resolve()
                 if destination_root != resolved and destination_root not in resolved.parents:
                     raise NativeLaunchError(f"Component path escaped install directory: {name}")
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(name, "r") as source, open(destination, "wb") as output:
+                with archive.open(infos[name], "r") as source, open(destination, "wb") as output:
                     shutil.copyfileobj(source, output, _CHUNK_SIZE)
                 extracted.append(destination)
     except (OSError, KeyError, zipfile.BadZipFile, RuntimeError) as exc:
@@ -343,7 +353,14 @@ def ensure_native_binary():
 
     component = manifest.get("components", {}).get("studio", {}).get(target)
     if not isinstance(component, dict):
-        raise NativeLaunchError("This Compact package has no pinned Studio download component")
+        if edition == "development":
+            component = {
+                "asset": config["components"]["studio_asset_pattern"].format(target=target),
+                "sha256": "",
+                "members": {},
+            }
+        else:
+            raise NativeLaunchError("This Compact package has no pinned Studio download component")
     complete_tag = config["components"]["release_tag"]
     root = _install_root()
     install_dir = root / config["version"] / "studio" / target
@@ -359,6 +376,9 @@ def ensure_native_binary():
         downloads.mkdir()
         bundle = _download_component(component, complete_tag, downloads)
         files = _extract_archive(bundle, component, staging)
+        expected_binary = staging / "bin" / target / executable_name
+        if not expected_binary.is_file():
+            raise NativeLaunchError("Downloaded Studio archive did not contain its platform executable")
         marker = {
             "version": config["version"],
             "target": target,
