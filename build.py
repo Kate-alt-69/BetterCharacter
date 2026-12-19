@@ -494,9 +494,10 @@ def main() -> int:
         default="dev",
         choices=("dev", "sidecar", "addon", "nightly", "release", "validate"),
         help=(
-            "dev (default): compile a local debug sidecar and package Complete; "
-            "sidecar: compile/stage Rust only; addon: package one versioned edition; "
-            "nightly: package the latest unoptimized debug build in Complete layout; release: package stable Compact and Complete; "
+            "dev (default): compile the current host sidecar and package a host-only development ZIP; "
+            "sidecar: compile/stage Rust only; addon: package one versioned edition from prebuilt artifacts; "
+            "nightly: package the latest unoptimized three-platform debug build in Complete layout; "
+            "release: package stable Compact and multi-platform Complete; "
             "validate: check add-on Python and version metadata."
         ),
     )
