@@ -92,7 +92,14 @@ def _write_checksums(folder: Path, assets: list[Path]) -> Path:
     return checksum_file
 
 
-def _verify_build_artifact(artifact_root: Path, target: str, expected_profile: str) -> None:
+def _verify_build_artifact(
+    artifact_root: Path,
+    target: str,
+    expected_profile: str,
+    *,
+    version: str = "",
+    source_commit: str = "",
+) -> None:
     metadata_path = artifact_root / "build-info.json"
     if not metadata_path.is_file():
         raise FileNotFoundError(f"Missing sidecar build metadata: {metadata_path}")
@@ -101,14 +108,20 @@ def _verify_build_artifact(artifact_root: Path, target: str, expected_profile: s
         metadata.get("schema_version") != 1
         or metadata.get("target") != target
         or metadata.get("profile") != expected_profile
+        or (version and metadata.get("version") != version)
+        or (source_commit and metadata.get("source_commit") != source_commit)
     ):
         raise ValueError(
-            f"Studio artifact {target} must be a {expected_profile} build; "
-            f"found target={metadata.get('target')!r}, profile={metadata.get('profile')!r}"
+            f"Studio artifact {target} must be a {expected_profile} build for "
+            f"source version {version or '(any)'} and commit {source_commit or '(any)'}; "
+            f"found target={metadata.get('target')!r}, profile={metadata.get('profile')!r}, "
+            f"version={metadata.get('version')!r}, source_commit={metadata.get('source_commit')!r}"
         )
     binary_name = TARGETS[target]
     binary = artifact_root / binary_name
     expected_hash = metadata.get("binary_sha256")
+    if metadata.get("binary") != binary_name:
+        raise ValueError(f"Studio {target} build metadata names the wrong binary")
     if not binary.is_file() or not isinstance(expected_hash, str):
         raise FileNotFoundError(f"Studio artifact binary or digest is missing: {binary}")
     if sha256_file(binary) != expected_hash:
@@ -154,7 +167,13 @@ def build_release(
     studio_assets: list[Path] = []
     for target, executable_name in TARGETS.items():
         artifact_root = artifact_dir / f"native-{target}"
-        _verify_build_artifact(artifact_root, target, "release")
+        _verify_build_artifact(
+            artifact_root,
+            target,
+            "release",
+            version=version,
+            source_commit=__import__("os").environ.get("GITHUB_SHA", ""),
+        )
         binary = artifact_root / executable_name
         if not binary.is_file():
             raise FileNotFoundError(f"Missing Studio binary build artifact: {binary}")
@@ -290,7 +309,13 @@ def build_nightly(
 
     for target, executable_name in TARGETS.items():
         artifact_root = artifact_dir / f"native-{target}"
-        _verify_build_artifact(artifact_root, target, "debug")
+        _verify_build_artifact(
+            artifact_root,
+            target,
+            "debug",
+            version=version,
+            source_commit=source_commit,
+        )
         binary = artifact_root / executable_name
         binary_member = f"native/bin/{target}/{executable_name}"
         packaged_files[binary_member] = binary.read_bytes()
