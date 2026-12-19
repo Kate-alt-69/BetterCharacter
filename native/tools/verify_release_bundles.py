@@ -97,7 +97,7 @@ def verify_release_root(
 
     for edition in editions:
         folder = release_root / edition
-        addon_asset = config["editions"][edition]["addon_asset"]
+        addon_asset = config["editions"][edition]["addon_asset"].format(version=version)
         expected_assets = [addon_asset]
         if edition == "complete":
             expected_assets += [
