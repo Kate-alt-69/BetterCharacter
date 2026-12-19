@@ -56,16 +56,16 @@ class DevelopmentBuildTests(unittest.TestCase):
             patch.object(build_script, "CARGO_MANIFEST", self.native / "Cargo.toml"),
         )
 
-    def test_development_zip_is_complete_and_embeds_the_host_sidecar(self):
+    def test_development_zip_is_host_only_and_embeds_the_native_sidecar(self):
         with self._patch_project_paths()[0], self._patch_project_paths()[1], self._patch_project_paths()[2]:
-            output = build_script.package_development_complete(
+            output = build_script.package_development_host(
                 self.artifacts,
                 self.output,
                 "x86_64-pc-windows-msvc",
                 "debug",
             )
 
-        self.assertEqual(output.name, "better_character-0.1.0-complete.zip")
+        self.assertEqual(output.name, "better_character-0.1.0-dev.zip")
         with zipfile.ZipFile(output, "r") as archive:
             members = set(archive.namelist())
             manifest = json.loads(archive.read("better_character/payload_manifest.json"))
@@ -75,8 +75,10 @@ class DevelopmentBuildTests(unittest.TestCase):
             members,
         )
         self.assertIn("better_character/void_window.py", members)
-        self.assertEqual(manifest["edition"], "complete")
+        self.assertEqual(manifest["edition"], "development")
+        self.assertEqual(manifest["layout"], "host")
         self.assertEqual(manifest["channel"], "development")
+        self.assertIs(manifest["tested"], False)
         self.assertEqual(manifest["profile"], "debug")
         self.assertEqual(manifest["targets"], ["windows-x86_64"])
         self.assertIn(
@@ -88,7 +90,7 @@ class DevelopmentBuildTests(unittest.TestCase):
         (self.artifact_root / "better-character.exe").unlink()
         with self._patch_project_paths()[0], self._patch_project_paths()[1], self._patch_project_paths()[2]:
             with self.assertRaises(FileNotFoundError):
-                build_script.package_development_complete(
+                build_script.package_development_host(
                     self.artifacts,
                     self.output,
                     "x86_64-pc-windows-msvc",
