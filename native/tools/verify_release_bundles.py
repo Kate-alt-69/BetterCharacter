@@ -1,146 +1,185 @@
 #!/usr/bin/env python3
-"""Verify Compact and Complete indexes and their platform-specific assets."""
+"""Validate the actual Compact and Complete Blender extension packages and components."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import sys
 import zipfile
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT / "better_character"))
-sys.path.insert(0, str(REPO_ROOT / "native"))
-
-import native_launcher
 from tools.package_release import TARGETS
 
 
-def read_manifest(index_bundle: Path, manifest_member: str) -> dict:
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_zip(path: Path) -> dict[str, bytes]:
     try:
-        with zipfile.ZipFile(index_bundle, "r") as archive:
-            names = [info.filename for info in archive.infolist() if not info.is_dir()]
-            if names != [manifest_member]:
-                raise RuntimeError(
-                    f"Index must contain only {manifest_member}; found {names}"
-                )
-            return json.loads(archive.read(manifest_member).decode("utf-8"))
-    except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Invalid release index: {exc}") from exc
+        with zipfile.ZipFile(path, "r") as archive:
+            files: dict[str, bytes] = {}
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                if info.filename in files:
+                    raise RuntimeError(f"{path.name} contains duplicate member {info.filename}")
+                if info.filename.startswith("/") or "\\" in info.filename or any(
+                    part in {"", ".", ".."} for part in info.filename.split("/")
+                ):
+                    raise RuntimeError(f"{path.name} contains unsafe member {info.filename}")
+                files[info.filename] = archive.read(info)
+            return files
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise RuntimeError(f"Cannot read {path}: {exc}") from exc
 
 
-def verify_release_root(release_root: Path, version: str) -> dict[str, dict]:
-    config = native_launcher._read_config()
-    assets_config = config["assets"]
-    index_name = assets_config["index_bundle"]
-    checksum_name = assets_config["checksum_bundle"]
-    pattern = assets_config["platform_bundle_pattern"]
-    all_manifests: dict[str, dict] = {}
-    all_members: dict[str, dict[str, set[str]]] = {}
-
-    for channel in ("compact", "complete"):
-        folder = release_root / channel
-        index_path = folder / index_name
-        checksum_path = folder / checksum_name
-        if not index_path.is_file() or not checksum_path.is_file():
-            raise RuntimeError(f"{channel} is missing {index_name} or {checksum_name}")
-
-        checksum_index = native_launcher._verify_bundle_checksum(
-            index_path,
-            checksum_path,
-            assets_config["checksum_member"],
+def _verify_checksums(folder: Path, expected_assets: list[str]) -> None:
+    checksum_file = folder / "SHA256SUMS"
+    if not checksum_file.is_file():
+        raise RuntimeError(f"{folder.name} is missing SHA256SUMS")
+    entries = {}
+    for line in checksum_file.read_text(encoding="utf-8").splitlines():
+        digest, separator, name = line.partition("  ")
+        if not separator or len(digest) != 64 or name in entries:
+            raise RuntimeError(f"{folder.name} contains an invalid SHA256SUMS entry")
+        entries[name] = digest
+    if set(entries) != set(expected_assets):
+        raise RuntimeError(
+            f"{folder.name} checksum file does not list exactly its release assets: "
+            f"{sorted(entries)}"
         )
-        manifest = read_manifest(index_path, assets_config["manifest_member"])
-        expected_tag = config["channels"][channel]["tag"]
+    for name, digest in entries.items():
+        path = folder / name
+        if not path.is_file() or sha256(path.read_bytes()) != digest:
+            raise RuntimeError(f"{folder.name}/{name} failed SHA-256 validation")
 
-        if manifest.get("format_version") != 2:
-            raise RuntimeError(f"{channel} has an unsupported manifest format")
-        if manifest.get("version") != version or version != config["version"]:
-            raise RuntimeError(f"{channel} manifest does not match pinned version {version}")
-        if manifest.get("release_tag") != expected_tag:
-            raise RuntimeError(f"{channel} manifest does not match pinned tag {expected_tag}")
-        if manifest.get("channel") != channel:
-            raise RuntimeError(f"{channel} index has the wrong channel marker")
-        if set(manifest.get("targets", {})) != set(TARGETS):
-            raise RuntimeError(f"{channel} does not list exactly the supported platforms")
 
-        channel_members: dict[str, set[str]] = {}
-        for target, executable in TARGETS.items():
-            entry = manifest["targets"][target]
-            asset_name = pattern.format(target=target)
-            expected_binary = f"bin/{target}/{executable}"
+def verify_release_root(release_root: Path, repo_root: Path, version: str) -> dict:
+    addon_root = repo_root / "better_character"
+    config = json.loads((addon_root / "native_release.json").read_text(encoding="utf-8"))
+    if config.get("version") != version:
+        raise RuntimeError("Source release configuration does not match requested version")
 
-            if entry.get("asset") != asset_name:
-                raise RuntimeError(f"{channel} has an unexpected asset name for {target}")
-            if entry.get("binary") != expected_binary:
-                raise RuntimeError(f"{channel} has an unexpected executable path for {target}")
+    source_files = {
+        path.relative_to(addon_root).as_posix()
+        for path in addon_root.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+        and path.suffix not in {".pyc", ".pyo"} and path.name != "payload_manifest.json"
+        and not path.relative_to(addon_root).as_posix().startswith("native/")
+    }
+    compact_files = source_files - {"void_window.py"}
+    all_manifests = {}
 
-            runtime = entry.get("runtime")
-            if not isinstance(runtime, list) or len(runtime) != len(set(runtime)):
-                raise RuntimeError(f"{channel} has an invalid runtime list for {target}")
-            for member in runtime:
-                native_launcher._safe_member_path(member)
+    for edition in ("compact", "complete"):
+        folder = release_root / edition
+        addon_asset = config["editions"][edition]["addon_asset"]
+        expected_assets = [addon_asset]
+        if edition == "complete":
+            expected_assets += [
+                config["components"]["studio_asset_pattern"].format(target=target)
+                for target in TARGETS
+            ]
+            expected_assets.append(config["components"]["stage_window_asset"])
+        _verify_checksums(folder, expected_assets)
 
-            platform_path = folder / asset_name
-            if not platform_path.is_file():
-                raise RuntimeError(f"{channel} is missing {asset_name}")
-            members = native_launcher._verify_platform_bundle(
-                platform_path,
-                asset_name,
-                checksum_index,
-            )
-            if expected_binary not in members:
-                raise RuntimeError(f"{channel} {asset_name} is missing {expected_binary}")
+        addon_zip = _read_zip(folder / addon_asset)
+        prefix = "better_character/"
+        if not all(name.startswith(prefix) for name in addon_zip):
+            raise RuntimeError(f"{edition} archive contains files outside {prefix}")
+        packaged = {name[len(prefix):]: data for name, data in addon_zip.items()}
+        manifest_raw = packaged.pop("payload_manifest.json", None)
+        if manifest_raw is None:
+            raise RuntimeError(f"{edition} add-on is missing payload_manifest.json")
+        manifest = json.loads(manifest_raw.decode("utf-8"))
+        if (
+            manifest.get("schema_version") != 1
+            or manifest.get("version") != version
+            or manifest.get("edition") != edition
+        ):
+            raise RuntimeError(f"{edition} payload manifest has the wrong edition/version")
+        expected_source_set = compact_files if edition == "compact" else source_files
+        if not expected_source_set.issubset(set(packaged)):
+            missing = sorted(expected_source_set - set(packaged))
+            raise RuntimeError(f"{edition} add-on is missing source files: {missing}")
+        if edition == "compact":
+            if "void_window.py" in packaged or any(name.startswith("native/") for name in packaged):
+                raise RuntimeError("Compact must not embed the floating window or Studio binaries")
+            if set(packaged) != expected_source_set:
+                raise RuntimeError("Compact contains unexpected add-on files")
+        else:
+            for target, executable in TARGETS.items():
+                if f"native/bin/{target}/{executable}" not in packaged:
+                    raise RuntimeError(f"Complete edition is missing the {target} Studio binary")
+            if "void_window.py" not in packaged:
+                raise RuntimeError("Complete edition is missing the floating Stage window script")
+            unexpected = set(packaged) - expected_source_set
+            if any(not name.startswith("native/") for name in unexpected):
+                raise RuntimeError(f"Complete archive contains unexpected files: {sorted(unexpected)}")
 
-            runtime_set = set(runtime)
-            if channel == "compact" and runtime_set & members:
-                raise RuntimeError(f"Compact {asset_name} unexpectedly contains runtime files")
-            if channel == "complete" and not runtime_set.issubset(members):
-                missing = sorted(runtime_set - members)
-                raise RuntimeError(f"Complete {asset_name} is missing runtime files: {missing}")
+        file_hashes = manifest.get("files")
+        if not isinstance(file_hashes, dict) or set(file_hashes) != set(packaged):
+            raise RuntimeError(f"{edition} payload manifest file list does not match its ZIP")
+        for name, data in packaged.items():
+            if sha256(data) != file_hashes[name]:
+                raise RuntimeError(f"{edition} packaged file failed SHA-256: {name}")
 
-            channel_members[target] = members
-            print(
-                f"{channel}/{asset_name}: {platform_path.stat().st_size:,} bytes "
-                f"({len(runtime_set)} declared runtime files)"
-            )
-
-        all_manifests[channel] = manifest
-        all_members[channel] = channel_members
+        components = manifest.get("components", {})
+        if set(components.get("studio", {})) != set(TARGETS) or "stage_window" not in components:
+            raise RuntimeError(f"{edition} payload manifest has an incomplete component list")
+        all_manifests[edition] = manifest
         print(
-            f"{channel}/{index_name}: {index_path.stat().st_size:,} bytes; "
-            f"{checksum_name}: {checksum_path.stat().st_size:,} bytes"
+            f"{edition}: {addon_asset} ({(folder / addon_asset).stat().st_size:,} bytes), "
+            f"{len(packaged)} addon files verified"
         )
 
-    compact_targets = all_manifests["compact"]["targets"]
-    complete_targets = all_manifests["complete"]["targets"]
-    for target in TARGETS:
-        compact_runtime = set(compact_targets[target]["runtime"])
-        complete_runtime = set(complete_targets[target]["runtime"])
-        if compact_runtime != complete_runtime:
-            raise RuntimeError(f"Compact and Complete runtime requirements differ for {target}")
+    compact_components = all_manifests["compact"]["components"]
+    complete_components = all_manifests["complete"]["components"]
+    if compact_components != complete_components:
+        raise RuntimeError("Compact and Complete on-demand component manifests differ")
 
-        compact_members = all_members["compact"][target]
-        complete_members = all_members["complete"][target]
-        compact_executable_files = compact_members - compact_runtime
-        complete_executable_files = complete_members - complete_runtime
-        if compact_executable_files != complete_executable_files:
-            raise RuntimeError(
-                f"Compact and Complete base payloads differ for {target}"
-            )
+    complete_dir = release_root / "complete"
+    for target, executable in TARGETS.items():
+        component = compact_components["studio"][target]
+        if component["asset"] != config["components"]["studio_asset_pattern"].format(target=target):
+            raise RuntimeError(f"Wrong Studio asset for {target}")
+        asset = complete_dir / component["asset"]
+        if sha256(asset.read_bytes()) != component["sha256"]:
+            raise RuntimeError(f"Studio component archive hash mismatch for {target}")
+        members = _read_zip(asset)
+        if set(members) != set(component["members"]):
+            raise RuntimeError(f"Studio component member list mismatch for {target}")
+        if f"bin/{target}/{executable}" not in members:
+            raise RuntimeError(f"Studio component does not contain the {target} executable")
+        for name, data in members.items():
+            if sha256(data) != component["members"][name]:
+                raise RuntimeError(f"Studio component member hash mismatch: {name}")
+        print(f"complete/{component['asset']}: {len(members)} members verified")
 
-    print("Both release channels passed index, platform asset, and SHA-256 verification.")
+    window_component = compact_components["stage_window"]
+    window_asset = complete_dir / window_component["asset"]
+    if sha256(window_asset.read_bytes()) != window_component["sha256"]:
+        raise RuntimeError("Floating Stage window component archive hash mismatch")
+    window_members = _read_zip(window_asset)
+    if set(window_members) != set(window_component["members"]) or set(window_members) != {"void_window.py"}:
+        raise RuntimeError("Floating Stage window component has an unexpected payload")
+    for name, data in window_members.items():
+        if sha256(data) != window_component["members"][name]:
+            raise RuntimeError(f"Floating Stage window component hash mismatch: {name}")
+
+    print("Compact is a lightweight addon bootstrap; Complete contains all scripts and every platform Studio binary.")
+    print("Both editions and all on-demand components passed SHA-256 verification.")
     return all_manifests
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release-root", type=Path, required=True)
+    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--version", required=True)
     args = parser.parse_args()
-
-    verify_release_root(args.release_root, args.version)
+    verify_release_root(args.release_root, args.repo_root, args.version)
     return 0
 
 

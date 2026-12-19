@@ -1,23 +1,24 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "repository": "Kate-alt-69/BetterCharacter",
   "version": "0.1.0",
-  "default_channel": "compact",
-  "channels": {
+  "default_edition": "compact",
+  "editions": {
     "compact": {
       "tag": "v0.1.0-compact",
-      "description": "Small native UI bundle. Runtime files are downloaded from the matching Complete release when required."
+      "addon_asset": "better_character-compact.zip",
+      "description": "Small Blender extension. Downloads the Studio app and floating Stage window module only when used."
     },
     "complete": {
       "tag": "v0.1.0-complete",
-      "description": "Native UI bundle with all staged runtime dependencies included."
+      "addon_asset": "better_character-complete.zip",
+      "description": "Full Blender extension with all scripts, the floating Stage window, and all supported Studio binaries."
     }
   },
-  "assets": {
-    "index_bundle": "bin.zip",
-    "platform_bundle_pattern": "bin-{target}.zip",
-    "checksum_bundle": "bin.sha.zip",
-    "checksum_member": "SHA256SUMS",
-    "manifest_member": "manifest.json"
+  "components": {
+    "release_tag": "v0.1.0-complete",
+    "studio_asset_pattern": "studio-{target}.zip",
+    "stage_window_asset": "stage-window.zip",
+    "stage_window_module": "void_window.py"
   }
 }
