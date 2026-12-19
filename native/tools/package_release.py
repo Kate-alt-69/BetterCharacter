@@ -333,7 +333,7 @@ def build_nightly(
         },
     }
     packaged_files["payload_manifest.json"] = (
-        json.dumps(manifest, indent=2, sort_keys=True) + "\\n"
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     ).encode("utf-8")
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -354,7 +354,7 @@ def build_nightly(
                 raise RuntimeError(f"Nightly ZIP failed CRC validation at {corrupt_entry}")
         temporary.replace(addon_path)
         checksum_path.write_text(
-            f"{sha256_file(addon_path)}  {addon_path.name}\\n",
+            f"{sha256_file(addon_path)}  {addon_path.name}\n",
             encoding="utf-8",
         )
     finally:
