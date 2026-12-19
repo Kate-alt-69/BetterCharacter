@@ -486,7 +486,7 @@ def main() -> int:
         "--artifact-dir",
         type=Path,
         default=DEFAULT_ARTIFACT_DIR,
-        help=f"Directory containing/storing native-{target} sidecar artifacts (default: {DEFAULT_ARTIFACT_DIR}).",
+        help=f"Directory containing/storing native-<platform> sidecar artifacts (default: {DEFAULT_ARTIFACT_DIR}).",
     )
     parser.add_argument(
         "--output-dir",
