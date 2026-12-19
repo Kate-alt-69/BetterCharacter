@@ -114,6 +114,10 @@ class NativeLauncherTests(unittest.TestCase):
                     "schema_version": 1,
                     "version": config["version"],
                     "edition": edition,
+                    "layout": "complete" if edition in {"complete", "nightly"} else "compact",
+                    "channel": "nightly" if edition == "nightly" else "release",
+                    "profile": "debug" if edition == "nightly" else "release",
+                    "tested": False if edition == "nightly" else True,
                     "files": hashes,
                     "components": components,
                 }
@@ -147,6 +151,33 @@ class NativeLauncherTests(unittest.TestCase):
             ):
                 binary = native_launcher.ensure_native_binary()
                 release.assert_not_called()
+            self.assertEqual(binary, addon_root / binary_member)
+            self.assertEqual(binary.read_bytes(), binary_payload)
+
+    def test_nightly_is_not_stable_complete_and_uses_its_embedded_binary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            addon_root = Path(temp) / "better_character"
+            addon_root.mkdir()
+            binary_member = "native/bin/windows-x86_64/better-character.exe"
+            binary_payload = b"fresh unoptimized nightly Studio executable"
+            self._write_fixture_addon(
+                addon_root,
+                "nightly",
+                {binary_member: binary_payload},
+                {"studio": {}, "stage_window": {}},
+            )
+
+            with (
+                patch.object(native_launcher, "_addon_root", return_value=addon_root),
+                patch.object(native_launcher, "_target_name", return_value="windows-x86_64"),
+                patch.object(native_launcher, "_executable_name", return_value="better-character.exe"),
+                patch.object(native_launcher.sys, "platform", "win32"),
+                patch.object(native_launcher, "_release_for_tag") as release,
+            ):
+                self.assertEqual(native_launcher.current_edition(), "Nightly")
+                binary = native_launcher.ensure_native_binary()
+                release.assert_not_called()
+
             self.assertEqual(binary, addon_root / binary_member)
             self.assertEqual(binary.read_bytes(), binary_payload)
 
