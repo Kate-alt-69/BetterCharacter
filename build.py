@@ -337,7 +337,7 @@ def package_development_complete(
     destination_dir = _resolve_path(output_dir) / "dev"
     destination_dir.mkdir(parents=True, exist_ok=True)
     destination = destination_dir / (
-        f"better_character-{version}-dev-complete-{bundle_target}.zip"
+        f"better_character-{version}-complete.zip"
     )
     temporary = destination.with_name(destination.name + ".part")
     try:
@@ -358,7 +358,7 @@ def package_development_complete(
         temporary.unlink(missing_ok=True)
 
     print(
-        f"Created Complete development add-on: {destination} "
+        f"Created local Complete add-on: {destination} "
         f"({destination.stat().st_size:,} bytes)"
     )
     print(
