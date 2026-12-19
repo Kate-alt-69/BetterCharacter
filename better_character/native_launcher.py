@@ -70,11 +70,27 @@ def _read_payload_manifest():
     if (
         manifest.get("schema_version") != 1
         or manifest.get("version") != _read_config()["version"]
-        or manifest.get("edition") not in {"compact", "complete"}
+        or manifest.get("edition") not in {"compact", "complete", "nightly"}
         or not isinstance(manifest.get("files"), dict)
         or not isinstance(manifest.get("components"), dict)
     ):
         raise NativeLaunchError("Add-on payload manifest is invalid or belongs to another version")
+
+    edition = manifest["edition"]
+    channel = manifest.get("channel", "release")
+    layout = manifest.get("layout", edition)
+    if edition == "nightly":
+        if (
+            channel != "nightly"
+            or layout != "complete"
+            or manifest.get("profile") != "debug"
+            or manifest.get("tested") is not False
+        ):
+            raise NativeLaunchError("Nightly payload must be an untested debug build with the Complete layout")
+    elif edition in {"compact", "complete"}:
+        allowed_channels = {"release"} if edition == "compact" else {"release", "development"}
+        if channel not in allowed_channels or layout != edition:
+            raise NativeLaunchError("Stable add-on edition has an invalid channel/layout combination")
     return manifest
 
 
@@ -333,17 +349,17 @@ def ensure_native_binary():
     config = _read_config()
     manifest = _read_payload_manifest()
     edition = manifest["edition"]
-    if edition in {"compact", "complete"}:
+    if edition in {"compact", "complete", "nightly"}:
         _verify_packaged_files(manifest)
 
     target = _target_name()
     executable_name = _executable_name()
     addon_root = _addon_root()
 
-    if edition == "complete":
+    if edition in {"complete", "nightly"}:
         binary = addon_root / "native" / "bin" / target / executable_name
         if not binary.is_file():
-            raise NativeLaunchError(f"Complete edition is missing its bundled Studio binary for {target}")
+            raise NativeLaunchError(f"{edition.title()} package is missing its bundled Studio binary for {target}")
         if sys.platform != "win32":
             try:
                 binary.chmod(binary.stat().st_mode | 0o111)
