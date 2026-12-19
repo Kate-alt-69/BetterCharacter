@@ -79,6 +79,7 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
     }
     compact_files = source_files - {"void_window.py"}
     all_manifests = {}
+    all_packaged = {}
 
     for edition in ("compact", "complete"):
         folder = release_root / edition
@@ -138,14 +139,21 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
             if set(packaged) != expected_source_set:
                 raise RuntimeError("Compact contains unexpected add-on files")
         else:
-            for target, executable in TARGETS.items():
-                if f"native/bin/{target}/{executable}" not in packaged:
-                    raise RuntimeError(f"Complete edition is missing the {target} Studio binary")
             if "void_window.py" not in packaged:
                 raise RuntimeError("Complete edition is missing the floating Stage window script")
-            extras = set(packaged) - expected_source_set
-            if any(not name.startswith("native/") for name in extras):
-                raise RuntimeError(f"Complete archive contains unexpected files: {sorted(extras)}")
+            expected_native_files = {
+                f"native/{member}"
+                for component in manifest["components"]["studio"].values()
+                for member in component.get("members", {})
+            }
+            expected_complete_files = expected_source_set | expected_native_files
+            if set(packaged) != expected_complete_files:
+                missing = sorted(expected_complete_files - set(packaged))
+                unexpected = sorted(set(packaged) - expected_complete_files)
+                raise RuntimeError(
+                    f"Complete payload does not exactly match its script/binary/runtime set "
+                    f"(missing: {missing}; unexpected: {unexpected})"
+                )
 
         file_hashes = manifest.get("files")
         if not isinstance(file_hashes, dict) or set(file_hashes) != set(packaged):
@@ -158,6 +166,7 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
         if set(components.get("studio", {})) != set(TARGETS) or "stage_window" not in components:
             raise RuntimeError(f"{edition} payload manifest has an incomplete component list")
         all_manifests[edition] = manifest
+        all_packaged[edition] = packaged
         print(
             f"{edition}: {addon_asset} ({(folder / addon_asset).stat().st_size:,} bytes), "
             f"{len(packaged)} addon files verified"
@@ -185,6 +194,11 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
         for name, data in members.items():
             if sha256(data) != component["members"][name]:
                 raise RuntimeError(f"Studio component member hash mismatch: {name}")
+            embedded_name = f"native/{name}"
+            if all_packaged["complete"].get(embedded_name) != data:
+                raise RuntimeError(
+                    f"Complete embedded component differs from Compact's download asset: {embedded_name}"
+                )
         print(f"complete/{expected_asset}: {len(members)} members verified")
 
     window_component = compact_components["stage_window"]
@@ -197,6 +211,10 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
     for name, data in window_members.items():
         if sha256(data) != window_component["members"][name]:
             raise RuntimeError(f"Floating Stage window component hash mismatch: {name}")
+        if all_packaged["complete"].get(name) != data:
+            raise RuntimeError(
+                "Complete's embedded floating Stage module differs from Compact's download asset"
+            )
 
     print("Compact is a lightweight addon bootstrap; Complete contains all scripts and every platform Studio binary.")
     print("Both editions and all on-demand components passed SHA-256 verification.")
