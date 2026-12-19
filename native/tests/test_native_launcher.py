@@ -189,6 +189,7 @@ class NativeLauncherTests(unittest.TestCase):
                 },
             )
             install_root = base / "blender-config" / "better_character" / "native"
+            install_root.mkdir(parents=True)
             asset = {"name": component["asset"], "browser_download_url": "https://example.invalid/asset"}
             release = {"tag_name": config["components"]["release_tag"]}
             def copy_bundle(_asset, destination, _expected_sha):
