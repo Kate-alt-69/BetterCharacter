@@ -53,10 +53,12 @@ Use the stable Rust toolchain and the native system dependencies required by GPU
 - `sidecar` compiles only the Rust/GPUI companion and stages it under `dist/.cache/artifacts/native-<platform>/`. Linux builds also stage the required X11/xkb runtime files.
 - `addon --edition compact|complete` packages one versioned edition from an already-built three-platform artifact set.
 - `release` packages and verifies both versioned editions. Compact and Complete are published separately from tags `v<version>-compact` and `v<version>-complete`.
-- `nightly` packages **Complete only** from the three-platform artifact set. On pushes to `master`, CI uploads it as the `bettercharacter-nightly-complete` Actions artifact. It does not create a Git tag, Compact package, GitHub pre-release, or GitHub Release.
+- `nightly` packages the latest **debug/unoptimized** sidecars as a separate Nightly add-on. The CI master-push path builds each sidecar fresh with `--force-rust-build`, skips the test suite, and packages one `better_character-nightly.zip` with the Complete file layout. This command consumes the debug artifacts; it does not build the Rust targets itself.
 - `--target` accepts a supported Rust target triple for `dev` and `sidecar`; those builds must run on the matching native OS/architecture. `--force-rust-build` removes the selected sidecar output before invoking Cargo.
 
-The nightly branch/source is the default GitHub source code. The Actions artifact is the downloadable, self-contained Complete build; it is intentionally separate from the versioned release pages.
+**Nightly is not the stable Complete edition.** It is the latest source update packaged as a development build: `edition = nightly`, `layout = complete`, `profile = debug`, and `tested = false`. It embeds the full add-on scripts, floating Stage module, and all three platform Studio binaries/runtime sidecars, but the Rust binaries are unoptimized and the test suite is deliberately not run. The Blender launcher identifies it as **Nightly** and runs the embedded binary without consulting a stable release tag.
+
+A push to `master` builds the fresh debug sidecars and uploads `better_character-nightly.zip` plus `SHA256SUMS` as the GitHub Actions artifact `bettercharacter-nightly`. This is the latest Nightly download; it is not a GitHub Release, pre-release, tag, or Compact/Complete stable edition. It does not publish or alter the versioned stable releases.
 
 GPUI is pinned to a specific upstream commit in native/Cargo.toml; do not replace that pin with a floating branch without updating and testing the API.
 
@@ -109,14 +111,14 @@ The Complete GitHub Release exposes the same Studio and floating-window payloads
 
 ### Publishing
 
-The BetterCharacter Add-on Editions workflow builds the three supported Studio targets and verifies the Compact and Complete package contents on every PR. A push to `master` also creates a **Complete-only nightly Actions artifact**; it is not published as a GitHub Release or pre-release and has no Compact counterpart.
+The BetterCharacter Add-on Editions workflow builds optimized, tested Studio binaries and verifies the stable Compact and Complete packages on every PR and manual stable build. A push to `master` follows a separate path: it builds fresh, unoptimized debug binaries without running tests, then uploads a distinct **Nightly** ZIP that uses the Complete file layout.
 
 To publish a versioned release, manually dispatch the workflow with a version matching `native/Cargo.toml`, `better_character/blender_manifest.toml` and `better_character/native_release.json`, then set `publish = true`. The workflow creates two separate GitHub Releases from distinct tags:
 
 - `v<version>-compact` — smaller add-on; downloads the current platform's Studio component and floating Stage module on demand.
 - `v<version>-complete` — self-contained add-on with every script, all Studio platform binaries and runtime sidecars.
 
-These are versioned releases, not nightly builds. The nightly package remains a GitHub Actions artifact tied to the source commit and does not create or move release tags.
+These are versioned stable releases, not Nightlies. Stable Complete is optimized and tested before publishing. Nightly is a separate unoptimized, untested development package using the Complete layout; it is identified as Nightly by its own payload manifest and launcher behavior. It is tied to the latest master source commit and does not create or move release tags.
 
 ## Blender installation
 
@@ -126,7 +128,7 @@ These are versioned releases, not nightly builds. The nightly package remains a 
 4. Select a character mesh and open the BetterCharacter N-panel.
 5. Choose a Studio workspace and open Studio, or open the floating Blender Stage window.
 
-For local development, run `python build.py dev` (or simply `python build.py`). It produces a Complete development ZIP with the host's compiled Studio sidecar embedded. The local ZIP is platform-specific; use the all-platform nightly Actions artifact or a versioned Complete release for a package that contains every supported platform binary.
+For local development, run `python build.py dev` (or simply `python build.py`). It produces a host-specific Complete development ZIP with the locally compiled Studio sidecar embedded. The Nightly Actions artifact is also a development build, but contains debug binaries for all supported platforms. The versioned stable Complete release is a separate optimized and tested package.
 
 ## Roadmap
 
