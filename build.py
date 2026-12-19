@@ -24,6 +24,10 @@ CARGO_MANIFEST = NATIVE_DIR / "Cargo.toml"
 DEFAULT_ARTIFACT_DIR = ROOT / "dist" / ".cache" / "artifacts"
 DEFAULT_OUTPUT_DIR = ROOT / "dist"
 
+# Reuse the package/release helpers without duplicating their validation logic.
+if str(NATIVE_DIR) not in sys.path:
+    sys.path.insert(0, str(NATIVE_DIR))
+
 # These are the only Studio targets currently supported by the Blender launcher
 # and versioned release packager. Each build runs on its native OS/architecture.
 RUST_TARGETS = {
