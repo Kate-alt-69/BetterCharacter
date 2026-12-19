@@ -269,13 +269,13 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def package_development_complete(
+def package_development_host(
     artifact_dir: Path,
     output_dir: Path,
     target: str,
     profile: str,
 ) -> Path:
-    """Create a local Complete development ZIP with the host's compiled Studio sidecar."""
+    """Create a host-only development ZIP with the locally compiled Studio sidecar."""
     if target not in RUST_TARGETS:
         raise ValueError(f"Unsupported Studio target: {target}")
     bundle_target, executable = RUST_TARGETS[target]
@@ -309,9 +309,11 @@ def package_development_complete(
     payload_manifest = {
         "schema_version": 1,
         "version": version,
-        "edition": "complete",
+        "edition": "development",
+        "layout": "host",
         "channel": "development",
         "profile": profile,
+        "tested": False,
         "targets": [bundle_target],
         "files": files_manifest,
         "components": {
@@ -337,7 +339,7 @@ def package_development_complete(
     destination_dir = _resolve_path(output_dir) / "dev"
     destination_dir.mkdir(parents=True, exist_ok=True)
     destination = destination_dir / (
-        f"better_character-{version}-complete.zip"
+        f"better_character-{version}-dev.zip"
     )
     temporary = destination.with_name(destination.name + ".part")
     try:
@@ -358,7 +360,7 @@ def package_development_complete(
         temporary.unlink(missing_ok=True)
 
     print(
-        f"Created local Complete add-on: {destination} "
+        f"Created host development add-on: {destination} "
         f"({destination.stat().st_size:,} bytes)"
     )
     print(
@@ -413,7 +415,7 @@ def _build_dev(args: argparse.Namespace) -> int:
         profile=profile,
         force=args.force_rust_build,
     )
-    package_development_complete(
+    package_development_host(
         args.artifact_dir,
         args.output_dir,
         target_triple,
