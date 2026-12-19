@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -93,13 +94,32 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
 
         addon_zip = _read_zip(folder / addon_asset)
         prefix = "better_character/"
-        if not all(name.startswith(prefix) for name in addon_zip):
-            raise RuntimeError(f"{edition} archive contains files outside {prefix}")
+        if not addon_zip or not all(name.startswith(prefix) for name in addon_zip):
+            raise RuntimeError(f"{edition} archive must contain one top-level {prefix} folder")
+
         packaged = {name[len(prefix):]: data for name, data in addon_zip.items()}
-        manifest_raw = packaged.pop("payload_manifest.json", None)
+        manifest_raw = packaged.get("blender_manifest.toml")
         if manifest_raw is None:
+            raise RuntimeError(f"{edition} add-on is missing its Blender extension manifest")
+        try:
+            blender_manifest = tomllib.loads(manifest_raw.decode("utf-8"))
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise RuntimeError(f"{edition} has an invalid Blender extension manifest: {exc}") from exc
+        if (
+            blender_manifest.get("id") != "better_character"
+            or blender_manifest.get("version") != version
+            or blender_manifest.get("type") != "add-on"
+        ):
+            raise RuntimeError(
+                f"{edition} archive folder must match a valid better_character add-on manifest"
+            )
+        if "__init__.py" not in packaged:
+            raise RuntimeError(f"{edition} add-on is missing its package entry point")
+
+        payload_manifest_raw = packaged.pop("payload_manifest.json", None)
+        if payload_manifest_raw is None:
             raise RuntimeError(f"{edition} add-on is missing payload_manifest.json")
-        manifest = json.loads(manifest_raw.decode("utf-8"))
+        manifest = json.loads(payload_manifest_raw.decode("utf-8"))
         if (
             manifest.get("schema_version") != 1
             or manifest.get("version") != version

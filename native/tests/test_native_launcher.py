@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -96,6 +98,121 @@ class NativeLauncherTests(unittest.TestCase):
                     native_launcher.NativeLaunchError, "SHA-256"
                 ):
                     native_launcher._verify_packaged_files(manifest)
+
+    def _write_fixture_addon(self, root: Path, edition: str, packaged_files: dict[str, bytes], components: dict):
+        config = native_launcher._read_config()
+        (root / "native_release.json").write_text(
+            json.dumps(config), encoding="utf-8"
+        )
+        hashes = {
+            name: hashlib.sha256(data).hexdigest()
+            for name, data in packaged_files.items()
+        }
+        (root / "payload_manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "version": config["version"],
+                    "edition": edition,
+                    "files": hashes,
+                    "components": components,
+                }
+            ),
+            encoding="utf-8",
+        )
+        for name, data in packaged_files.items():
+            path = root.joinpath(*native_launcher._safe_member_path(name).parts)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        return config
+
+    def test_complete_uses_its_embedded_platform_binary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            addon_root = Path(temp) / "better_character"
+            addon_root.mkdir()
+            binary_member = "native/bin/windows-x86_64/better-character.exe"
+            binary_payload = b"complete bundled Studio executable"
+            self._write_fixture_addon(
+                addon_root,
+                "complete",
+                {binary_member: binary_payload},
+                {"studio": {}, "stage_window": {}},
+            )
+            with (
+                patch.object(native_launcher, "_addon_root", return_value=addon_root),
+                patch.object(native_launcher, "_target_name", return_value="windows-x86_64"),
+                patch.object(native_launcher, "_executable_name", return_value="better-character.exe"),
+                patch.object(native_launcher.sys, "platform", "win32"),
+                patch.object(native_launcher, "_release_for_tag") as release,
+            ):
+                binary = native_launcher.ensure_native_binary()
+                release.assert_not_called()
+            self.assertEqual(binary, addon_root / binary_member)
+            self.assertEqual(binary.read_bytes(), binary_payload)
+
+    def test_compact_downloads_and_reuses_only_its_platform_component(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            addon_root = base / "better_character"
+            addon_root.mkdir()
+            config = native_launcher._read_config()
+            target = "windows-x86_64"
+            binary_name = "better-character.exe"
+            binary_member = f"bin/{target}/{binary_name}"
+            binary_payload = b"compact target Studio executable"
+            runtime_member = f"runtime/{target}/lib/helper.dll"
+            runtime_payload = b"required sidecar"
+            component_file = base / "studio-windows-x86_64.zip"
+            with zipfile.ZipFile(component_file, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(binary_member, binary_payload)
+                archive.writestr(runtime_member, runtime_payload)
+            component_members = {
+                binary_member: hashlib.sha256(binary_payload).hexdigest(),
+                runtime_member: hashlib.sha256(runtime_payload).hexdigest(),
+            }
+            component = {
+                "asset": "studio-windows-x86_64.zip",
+                "sha256": native_launcher._sha256_file(component_file),
+                "members": component_members,
+            }
+            self._write_fixture_addon(
+                addon_root,
+                "compact",
+                {},
+                {
+                    "studio": {target: component},
+                    "stage_window": {
+                        "asset": "stage-window.zip",
+                        "sha256": "0" * 64,
+                        "members": {"void_window.py": "0" * 64},
+                    },
+                },
+            )
+            install_root = base / "blender-config" / "better_character" / "native"
+            asset = {"name": component["asset"], "browser_download_url": "https://example.invalid/asset"}
+            release = {"tag_name": config["components"]["release_tag"]}
+            def copy_bundle(_asset, destination, _expected_sha):
+                Path(destination).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(component_file, destination)
+                return component["sha256"]
+
+            with (
+                patch.object(native_launcher, "_addon_root", return_value=addon_root),
+                patch.object(native_launcher, "_target_name", return_value=target),
+                patch.object(native_launcher, "_executable_name", return_value=binary_name),
+                patch.object(native_launcher.sys, "platform", "win32"),
+                patch.object(native_launcher, "_install_root", return_value=install_root),
+                patch.object(native_launcher, "_release_for_tag", return_value=(release, {component["asset"]: asset})) as get_release,
+                patch.object(native_launcher, "_download_asset", side_effect=copy_bundle) as download,
+            ):
+                binary_first = native_launcher.ensure_native_binary()
+                binary_second = native_launcher.ensure_native_binary()
+                get_release.assert_called_once_with(config["components"]["release_tag"])
+                download.assert_called_once()
+            self.assertEqual(binary_first, binary_second)
+            self.assertEqual(binary_first.read_bytes(), binary_payload)
+            installed_runtime = binary_first.parents[2] / runtime_member
+            self.assertEqual(installed_runtime.read_bytes(), runtime_payload)
 
     def test_rejects_unknown_ui_before_install(self):
         with self.assertRaisesRegex(native_launcher.NativeLaunchError, "Unknown native UI"):
