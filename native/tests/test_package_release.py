@@ -106,7 +106,13 @@ class ReleasePackagingTests(unittest.TestCase):
         complete_zip = self.output / "complete" / "better_character-0.1.0-complete.zip"
         compact_members = self.members(compact_zip)
         complete_members = self.members(complete_zip)
+        with zipfile.ZipFile(complete_zip, "r") as archive:
+            complete_manifest = json.loads(
+                archive.read("better_character/payload_manifest.json")
+            )
 
+        self.assertEqual(set(complete_manifest["targets"]), set(TARGETS))
+        self.assertEqual(set(complete_manifest["components"]["studio"]), set(TARGETS))
         self.assertIn("better_character/native_launcher.py", compact_members)
         self.assertNotIn("better_character/void_window.py", compact_members)
         self.assertFalse(any(name.startswith("better_character/native/") for name in compact_members))
