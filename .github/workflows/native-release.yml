@@ -85,6 +85,12 @@ jobs:
           restore-keys: |
             ${{runner.os}}-${{matrix.target}}-cargo-
 
+      - name: Set up Python for addon validation
+        if: runner.os == 'Linux'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
       - name: Validate Blender add-on source and tests
         if: runner.os == 'Linux'
         run: |
