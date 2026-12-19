@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the actual Compact and Complete Blender extension packages and components."""
+"""Validate a versioned release pair or a Complete-only nightly Blender extension."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def _verify_checksums(folder: Path, expected_assets: list[str]) -> None:
         entries[name] = digest
     if set(entries) != set(expected_assets):
         raise RuntimeError(
-            f"{folder.name} checksum file does not list exactly its release assets: "
+            f"{folder.name} checksum file does not list exactly its package assets: "
             f"{sorted(entries)}"
         )
     for name, digest in entries.items():
@@ -62,7 +62,27 @@ def _verify_checksums(folder: Path, expected_assets: list[str]) -> None:
             raise RuntimeError(f"{folder.name}/{name} failed SHA-256 validation")
 
 
-def verify_release_root(release_root: Path, repo_root: Path, version: str) -> dict:
+def verify_release_root(
+    release_root: Path,
+    repo_root: Path,
+    version: str,
+    *,
+    editions: tuple[str, ...] = ("compact", "complete"),
+    channel: str = "release",
+) -> dict:
+    if not editions or len(set(editions)) != len(editions):
+        raise ValueError("Select one or more unique editions to verify")
+    if not set(editions) <= {"compact", "complete"}:
+        raise ValueError("Only Compact and Complete editions can be verified")
+    if "compact" in editions and "complete" not in editions:
+        # Compact assets are validated against the matching Complete component archives.
+        # A compact-only verification does not require the Complete add-on ZIP itself.
+        pass
+    if channel not in {"release", "nightly"}:
+        raise ValueError("Build channel must be 'release' or 'nightly'")
+    if channel == "nightly" and editions != ("complete",):
+        raise ValueError("Nightly verification is Complete-only")
+
     addon_root = repo_root / "better_character"
     config = json.loads((addon_root / "native_release.json").read_text(encoding="utf-8"))
     if config.get("version") != version:
@@ -81,9 +101,12 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
     all_manifests = {}
     all_packaged = {}
 
-    for edition in ("compact", "complete"):
+    for edition in editions:
         folder = release_root / edition
         addon_asset = config["editions"][edition]["addon_asset"]
+        if channel == "nightly" and edition == "complete":
+            addon_asset = "better_character-nightly-complete.zip"
+
         expected_assets = [addon_asset]
         if edition == "complete":
             expected_assets += [
@@ -125,8 +148,9 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
             manifest.get("schema_version") != 1
             or manifest.get("version") != version
             or manifest.get("edition") != edition
+            or manifest.get("channel", "release") != channel
         ):
-            raise RuntimeError(f"{edition} payload manifest has the wrong edition/version")
+            raise RuntimeError(f"{edition} payload manifest has the wrong edition/version/channel")
 
         expected_source_set = compact_files if edition == "compact" else source_files
         missing = sorted(expected_source_set - set(packaged))
@@ -169,22 +193,32 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
         all_packaged[edition] = packaged
         print(
             f"{edition}: {addon_asset} ({(folder / addon_asset).stat().st_size:,} bytes), "
-            f"{len(packaged)} addon files verified"
+            f"{len(packaged)} add-on files verified"
         )
 
-    compact_components = all_manifests["compact"]["components"]
-    complete_components = all_manifests["complete"]["components"]
-    if compact_components != complete_components:
-        raise RuntimeError("Compact and Complete on-demand component manifests differ")
+    compact_components = (
+        all_manifests["compact"]["components"] if "compact" in all_manifests else None
+    )
+    complete_components = (
+        all_manifests["complete"]["components"] if "complete" in all_manifests else None
+    )
+    if compact_components is not None and complete_components is not None:
+        if compact_components != complete_components:
+            raise RuntimeError("Compact and Complete on-demand component manifests differ")
+
+    component_manifest = complete_components or compact_components
+    if component_manifest is None:
+        raise RuntimeError("No component manifest was available for verification")
 
     complete_dir = release_root / "complete"
+    complete_packaged = all_packaged.get("complete")
     for target, executable in TARGETS.items():
-        component = compact_components["studio"][target]
+        component = component_manifest["studio"][target]
         expected_asset = config["components"]["studio_asset_pattern"].format(target=target)
         if component.get("asset") != expected_asset:
             raise RuntimeError(f"Wrong Studio asset for {target}")
         asset = complete_dir / expected_asset
-        if sha256(asset.read_bytes()) != component["sha256"]:
+        if not asset.is_file() or sha256(asset.read_bytes()) != component["sha256"]:
             raise RuntimeError(f"Studio component archive hash mismatch for {target}")
         members = _read_zip(asset)
         if set(members) != set(component["members"]):
@@ -195,15 +229,15 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
             if sha256(data) != component["members"][name]:
                 raise RuntimeError(f"Studio component member hash mismatch: {name}")
             embedded_name = f"native/{name}"
-            if all_packaged["complete"].get(embedded_name) != data:
+            if complete_packaged is not None and complete_packaged.get(embedded_name) != data:
                 raise RuntimeError(
-                    f"Complete embedded component differs from Compact's download asset: {embedded_name}"
+                    f"Complete embedded component differs from its Studio asset: {embedded_name}"
                 )
         print(f"complete/{expected_asset}: {len(members)} members verified")
 
-    window_component = compact_components["stage_window"]
+    window_component = component_manifest["stage_window"]
     window_asset = complete_dir / config["components"]["stage_window_asset"]
-    if sha256(window_asset.read_bytes()) != window_component["sha256"]:
+    if not window_asset.is_file() or sha256(window_asset.read_bytes()) != window_component["sha256"]:
         raise RuntimeError("Floating Stage window component archive hash mismatch")
     window_members = _read_zip(window_asset)
     if set(window_members) != set(window_component["members"]) or set(window_members) != {"void_window.py"}:
@@ -211,13 +245,17 @@ def verify_release_root(release_root: Path, repo_root: Path, version: str) -> di
     for name, data in window_members.items():
         if sha256(data) != window_component["members"][name]:
             raise RuntimeError(f"Floating Stage window component hash mismatch: {name}")
-        if all_packaged["complete"].get(name) != data:
+        if complete_packaged is not None and complete_packaged.get(name) != data:
             raise RuntimeError(
-                "Complete's embedded floating Stage module differs from Compact's download asset"
+                "Complete's embedded floating Stage module differs from its component asset"
             )
 
-    print("Compact is a lightweight addon bootstrap; Complete contains all scripts and every platform Studio binary.")
-    print("Both editions and all on-demand components passed SHA-256 verification.")
+    if channel == "nightly":
+        print("Nightly is Complete-only and is not a GitHub Release or pre-release.")
+    elif set(editions) == {"compact", "complete"}:
+        print("Both versioned editions and all on-demand components passed SHA-256 verification.")
+    else:
+        print(f"The {editions[0].title()} edition and its component assets passed SHA-256 verification.")
     return all_manifests
 
 
@@ -226,8 +264,16 @@ def main() -> int:
     parser.add_argument("--release-root", type=Path, required=True)
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--edition", action="append", choices=("compact", "complete"))
+    parser.add_argument("--channel", choices=("release", "nightly"), default="release")
     args = parser.parse_args()
-    verify_release_root(args.release_root, args.repo_root, args.version)
+    verify_release_root(
+        args.release_root,
+        args.repo_root,
+        args.version,
+        editions=tuple(args.edition or ("compact", "complete")),
+        channel=args.channel,
+    )
     return 0
 
 
