@@ -143,6 +143,7 @@ def verify_release_root(
             or manifest.get("channel") != "release"
             or manifest.get("profile") != "release"
             or manifest.get("tested") is not True
+            or set(manifest.get("targets", [])) != set(TARGETS)
         ):
             raise RuntimeError(f"{edition} payload manifest is not a tested stable release build")
 
