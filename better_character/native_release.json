@@ -6,12 +6,12 @@
   "editions": {
     "compact": {
       "tag": "v0.1.0-compact",
-      "addon_asset": "better_character-compact.zip",
+      "addon_asset": "better_character-{version}-compact.zip",
       "description": "Smaller Blender extension. Downloads Studio for the current platform and the floating Stage module only when those features are used."
     },
     "complete": {
       "tag": "v0.1.0-complete",
-      "addon_asset": "better_character-complete.zip",
+      "addon_asset": "better_character-{version}-complete.zip",
       "description": "Self-contained Blender extension with every add-on script, the floating Stage window, all Studio platform binaries, and required runtime files."
     }
   },
