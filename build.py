@@ -164,6 +164,11 @@ def build_sidecar(
 
     target_triple, bundle_target, executable = resolve_target_triple(target)
     artifact_root = _resolve_path(artifact_dir) / f"native-{bundle_target}"
+    artifact_root.mkdir(parents=True, exist_ok=True)
+    # Never leave a previous build looking current if this compile/staging attempt fails.
+    (artifact_root / executable).unlink(missing_ok=True)
+    (artifact_root / "build-info.json").unlink(missing_ok=True)
+
     target_dir = _cargo_target_dir()
     build_env = os.environ.copy()
     build_env["CARGO_TARGET_DIR"] = str(target_dir)
