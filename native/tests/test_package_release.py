@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -10,8 +11,8 @@ from pathlib import Path
 NATIVE_ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(NATIVE_ROOT))
 
-from tools.package_release import TARGETS, build_release
-from tools.verify_release_bundles import verify_release_root
+from tools.package_release import TARGETS, build_nightly, build_release
+from tools.verify_release_bundles import verify_nightly_bundle, verify_release_root
 
 
 class ReleasePackagingTests(unittest.TestCase):
@@ -70,7 +71,17 @@ class ReleasePackagingTests(unittest.TestCase):
         for target, executable in TARGETS.items():
             folder = self.artifacts / f"native-{target}"
             folder.mkdir(parents=True)
-            (folder / executable).write_bytes(f"Studio binary for {target}".encode())
+            binary_payload = f"Studio binary for {target}".encode()
+            (folder / executable).write_bytes(binary_payload)
+            (folder / "build-info.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "target": target,
+                    "profile": "release",
+                    "binary_sha256": hashlib.sha256(binary_payload).hexdigest(),
+                }),
+                encoding="utf-8",
+            )
             runtime = folder / "runtime" / target / "lib"
             runtime.mkdir(parents=True)
             (runtime / "helper.so").write_bytes(f"runtime sidecar for {target}".encode())
@@ -113,31 +124,61 @@ class ReleasePackagingTests(unittest.TestCase):
         compact_assets = {path.name for path in outputs["compact"]}
         self.assertEqual(compact_assets, {"better_character-compact.zip", "SHA256SUMS"})
 
-    def test_nightly_build_is_complete_only_and_uses_no_release_edition(self):
-        outputs = build_release(
+    def test_nightly_is_a_distinct_untested_debug_build_with_complete_layout(self):
+        for target, executable in TARGETS.items():
+            folder = self.artifacts / f"native-{target}"
+            metadata_path = folder / "build-info.json"
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            metadata["profile"] = "debug"
+            metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+
+        nightly_dir = self.output / "nightly"
+        source_commit = "a" * 40
+        addon_zip, checksums = build_nightly(
             self.artifacts,
             self.repo,
-            self.output,
+            nightly_dir,
             "0.1.0",
-            editions=("complete",),
-            channel="nightly",
+            source_commit=source_commit,
         )
-        self.assertEqual(set(outputs), {"complete"})
-        verify_release_root(
-            self.output,
+        manifest = verify_nightly_bundle(
+            addon_zip,
             self.repo,
             "0.1.0",
-            editions=("complete",),
-            channel="nightly",
+            source_commit=source_commit,
         )
 
-        nightly_zip = self.output / "complete" / "better_character-nightly-complete.zip"
-        self.assertTrue(nightly_zip.is_file())
-        self.assertFalse((self.output / "compact" / "better_character-compact.zip").exists())
-        with zipfile.ZipFile(nightly_zip, "r") as archive:
-            manifest = json.loads(archive.read("better_character/payload_manifest.json"))
-        self.assertEqual(manifest["edition"], "complete")
+        self.assertEqual(addon_zip.name, "better_character-nightly.zip")
+        self.assertTrue(checksums.is_file())
+        self.assertEqual(manifest["edition"], "nightly")
+        self.assertEqual(manifest["layout"], "complete")
         self.assertEqual(manifest["channel"], "nightly")
+        self.assertEqual(manifest["profile"], "debug")
+        self.assertIs(manifest["tested"], False)
+        self.assertEqual(manifest["source_commit"], source_commit)
+
+        nightly_members = self.members(addon_zip)
+        self.assertIn("better_character/void_window.py", nightly_members)
+        for target, executable in TARGETS.items():
+            self.assertIn(
+                f"better_character/native/bin/{target}/{executable}",
+                nightly_members,
+            )
+            self.assertIn(
+                f"better_character/native/runtime/{target}/lib/helper.so",
+                nightly_members,
+            )
+        self.assertFalse((nightly_dir / "compact").exists())
+        self.assertFalse((nightly_dir / "complete").exists())
+
+    def test_nightly_rejects_optimized_sidecars(self):
+        with self.assertRaisesRegex(ValueError, "debug build"):
+            build_nightly(
+                self.artifacts,
+                self.repo,
+                self.output / "nightly",
+                "0.1.0",
+            )
 
     def test_missing_studio_binary_stops_release_build(self):
         (self.artifacts / "native-linux-x86_64" / "better-character").unlink()
