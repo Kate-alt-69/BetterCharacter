@@ -19,12 +19,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (must match Cargo.toml, blender_manifest.toml, and native_release.json)"
+        description: "Stable release version (must match Cargo.toml, blender_manifest.toml, and native_release.json)"
         required: true
         default: "0.1.0"
         type: string
       publish:
-        description: "Publish both installable Blender addon editions as separate versioned GitHub Releases"
+        description: "Publish the stable Compact and Complete editions as separate versioned GitHub Releases"
         required: true
         default: false
         type: boolean
@@ -41,6 +41,7 @@ jobs:
     runs-on: ${{matrix.os}}
     env:
       CARGO_TARGET_DIR: ${{github.workspace}}/dist/.cache/cargo
+      RUSTFLAGS: ${{matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || ''}}
     strategy:
       fail-fast: false
       matrix:
@@ -78,7 +79,7 @@ jobs:
           targets: ${{matrix.target}}
           components: rustfmt
 
-      - name: Cache Cargo
+      - name: Cache Cargo dependencies and build outputs
         uses: actions/cache@v4
         with:
           path: dist/.cache/cargo
@@ -86,23 +87,29 @@ jobs:
           restore-keys: |
             ${{runner.os}}-${{matrix.target}}-cargo-
 
+      # PRs and manual stable builds are tested. A master push is a deliberately
+      # untested Nightly: it compiles the latest source in Cargo's debug profile.
       - name: Validate add-on source and Python regression tests
-        if: runner.os == 'Linux'
+        if: github.event_name != 'push'
         run: |
           python build.py validate
           python -m unittest discover -s native/tests -v
 
       - name: Check Rust formatting
+        if: github.event_name != 'push'
         run: cargo fmt --manifest-path native/Cargo.toml -- --check
 
-      - name: Run native tests
-        if: runner.os == 'Linux'
+      - name: Run native Rust tests
+        if: github.event_name != 'push' && runner.os == 'Linux'
         run: cargo test --manifest-path native/Cargo.toml --target ${{matrix.target}}
 
-      - name: Build and stage Studio sidecar
-        env:
-          RUSTFLAGS: ${{matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || ''}}
+      - name: Build optimized stable Studio sidecar
+        if: github.event_name != 'push'
         run: python build.py sidecar --target ${{matrix.target}} --profile release --artifact-dir artifacts
+
+      - name: Fresh unoptimized Nightly Studio sidecar
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: python build.py sidecar --target ${{matrix.target}} --profile debug --force-rust-build --artifact-dir artifacts
 
       - name: Upload Studio platform artifact
         uses: actions/upload-artifact@v4
@@ -112,8 +119,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  package:
-    name: Build and verify add-on editions
+  package-release:
+    name: Build and verify stable add-on editions
+    if: github.event_name != 'push'
     needs: build
     runs-on: ubuntu-22.04
     steps:
@@ -127,55 +135,71 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Check selected version for a manual release
+      - name: Check selected version for a manual stable release
         if: github.event_name == 'workflow_dispatch'
         env:
           REQUESTED_VERSION: ${{inputs.version}}
         run: |
           actual_version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
           if [ "$actual_version" != "$REQUESTED_VERSION" ]; then
-            echo "Requested release version $REQUESTED_VERSION does not match source version $actual_version."
+            echo "Requested stable version $REQUESTED_VERSION does not match source version $actual_version."
             exit 1
           fi
 
-      - name: Build and verify both versioned release editions
+      - name: Build and verify stable Compact and Complete editions
         run: python build.py release --artifact-dir artifacts --output-dir dist
 
-      - name: Build Complete-only nightly package
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        run: python build.py nightly --artifact-dir artifacts --output-dir dist
-
-      - name: Upload versioned release packages for the publish jobs
+      - name: Upload stable versioned packages for publishing
         uses: actions/upload-artifact@v4
         with:
-          name: bettercharacter-release-bundles
+          name: bettercharacter-stable-releases
           path: |
             dist/compact/
             dist/complete/
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload GitHub-only Complete nightly package
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+  package-nightly:
+    name: Package latest untested debug build (Complete layout)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Package the latest source as Nightly
+        run: python build.py nightly --artifact-dir artifacts --output-dir dist
+
+      - name: Upload Nightly build (GitHub Actions artifact only)
         uses: actions/upload-artifact@v4
         with:
-          name: bettercharacter-nightly-complete
-          path: dist/nightly/complete/
+          name: bettercharacter-nightly
+          path: |
+            dist/nightly/better_character-nightly.zip
+            dist/nightly/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
 
   publish-compact:
-    name: Publish Compact Blender add-on
+    name: Publish stable Compact Blender add-on
     permissions:
       contents: write
     if: github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: package
+    needs: package-release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: bettercharacter-release-bundles
+          name: bettercharacter-stable-releases
           path: dist
       - uses: softprops/action-gh-release@v2
         with:
@@ -183,25 +207,25 @@ jobs:
           target_commitish: ${{github.sha}}
           name: BetterCharacter v${{inputs.version}} - Compact
           body: |
-            Compact is the smaller BetterCharacter Blender extension.
-            It includes the add-on's core scripts and downloads the separate Studio binary for the current platform and floating Stage window module only when used.
+            Stable Compact edition of BetterCharacter.
+            This smaller add-on downloads the current platform's Studio binary and the floating Stage module only when requested.
           prerelease: false
           files: |
             dist/compact/better_character-compact.zip
             dist/compact/SHA256SUMS
 
   publish-complete:
-    name: Publish Complete Blender add-on
+    name: Publish stable Complete Blender add-on
     permissions:
       contents: write
     if: github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: package
+    needs: package-release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: bettercharacter-release-bundles
+          name: bettercharacter-stable-releases
           path: dist
       - uses: softprops/action-gh-release@v2
         with:
@@ -209,9 +233,9 @@ jobs:
           target_commitish: ${{github.sha}}
           name: BetterCharacter v${{inputs.version}} - Complete
           body: |
-            Complete is the self-contained BetterCharacter Blender extension.
-            Its add-on ZIP includes every Python script, the floating Stage window module, Studio binaries for all supported platforms, and their staged runtime files.
-            Separate Studio and Stage-window assets are also attached so Compact installations can fetch only what they need.
+            Stable Complete edition of BetterCharacter.
+            This optimized, tested add-on includes every Python script, the floating Stage window, Studio binaries for all supported platforms, and their runtime sidecars.
+            Separate Studio and Stage-window assets are attached for Compact installations.
           prerelease: false
           files: |
             dist/complete/better_character-complete.zip
