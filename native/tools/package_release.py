@@ -135,6 +135,7 @@ def build_release(
     version: str,
     *,
     editions: tuple[str, ...] = ("compact", "complete"),
+    source_commit: str = "",
 ) -> dict[str, list[Path]]:
     repo_root = repo_root.resolve()
     native_root = repo_root / "native"
@@ -172,7 +173,7 @@ def build_release(
             target,
             "release",
             version=version,
-            source_commit=__import__("os").environ.get("GITHUB_SHA", ""),
+            source_commit=source_commit,
         )
         binary = artifact_root / executable_name
         if not binary.is_file():
