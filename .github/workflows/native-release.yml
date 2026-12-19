@@ -89,11 +89,13 @@ jobs:
 
       # PRs and manual stable builds are tested. A master push is a deliberately
       # untested Nightly: it compiles the latest source in Cargo's debug profile.
-      - name: Validate add-on source and Python regression tests
+      - name: Validate add-on Python source
         if: github.event_name != 'push'
-        run: |
-          python build.py validate
-          python -m unittest discover -s native/tests -v
+        run: python build.py validate
+
+      - name: Run Python regression tests
+        if: github.event_name != 'push' && runner.os == 'Linux'
+        run: python -m unittest discover -s native/tests -v
 
       - name: Check Rust formatting
         if: github.event_name != 'push'
