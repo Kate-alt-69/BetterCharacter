@@ -253,7 +253,7 @@ def build_release(
             json.dumps(payload_manifest, indent=2, sort_keys=True) + "\n"
         ).encode("utf-8")
 
-        addon_asset = config["editions"][edition]["addon_asset"]
+        addon_asset = config["editions"][edition]["addon_asset"].format(version=version)
         addon_path = folder / addon_asset
         _zip_entries(
             addon_path,
