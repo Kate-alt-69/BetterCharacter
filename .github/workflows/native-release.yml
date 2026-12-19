@@ -1,0 +1,248 @@
+name: BetterCharacter Add-on Editions
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "native/**"
+      - "better_character/**"
+      - "README.md"
+      - "build.py"
+      - ".github/workflows/native-release.yml"
+  pull_request:
+    paths:
+      - "native/**"
+      - "better_character/**"
+      - "README.md"
+      - "build.py"
+      - ".github/workflows/native-release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Stable release version (must match Cargo.toml, blender_manifest.toml, and native_release.json)"
+        required: true
+        default: "0.1.0"
+        type: string
+      publish:
+        description: "Publish the stable Compact and Complete editions as separate versioned GitHub Releases"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  build:
+    name: Build Studio ${{matrix.target}}
+    runs-on: ${{matrix.os}}
+    env:
+      CARGO_TARGET_DIR: ${{github.workspace}}/dist/.cache/cargo
+      RUSTFLAGS: ${{matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || ''}}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            bundle_target: windows-x86_64
+            os: windows-latest
+          - target: x86_64-unknown-linux-gnu
+            bundle_target: linux-x86_64
+            os: ubuntu-22.04
+          - target: aarch64-apple-darwin
+            bundle_target: macos-aarch64
+            os: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Linux development libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config cmake \
+            libfontconfig1-dev libfreetype6-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libwayland-dev patchelf
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{matrix.target}}
+          components: rustfmt
+
+      - name: Cache Cargo dependencies and build outputs
+        uses: actions/cache@v4
+        with:
+          path: dist/.cache/cargo
+          key: ${{runner.os}}-${{matrix.target}}-cargo-${{hashFiles('native/Cargo.toml', 'native/Cargo.lock')}}
+          restore-keys: |
+            ${{runner.os}}-${{matrix.target}}-cargo-
+
+      # PRs and manual stable builds are tested. A master push is a deliberately
+      # untested Nightly: it compiles the latest source in Cargo's debug profile.
+      - name: Validate add-on Python source
+        if: github.event_name != 'push'
+        run: python build.py validate
+
+      - name: Run Python regression tests
+        if: github.event_name != 'push' && runner.os == 'Linux'
+        run: python -m unittest discover -s native/tests -v
+
+      - name: Check Rust formatting
+        if: github.event_name != 'push'
+        run: cargo fmt --manifest-path native/Cargo.toml -- --check
+
+      - name: Run native Rust tests
+        if: github.event_name != 'push' && runner.os == 'Linux'
+        run: cargo test --manifest-path native/Cargo.toml --target ${{matrix.target}}
+
+      - name: Build optimized stable Studio sidecar
+        if: github.event_name != 'push'
+        run: python build.py sidecar --target ${{matrix.target}} --profile release --artifact-dir artifacts
+
+      - name: Fresh unoptimized Nightly Studio sidecar
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: python build.py sidecar --target ${{matrix.target}} --profile debug --force-rust-build --artifact-dir artifacts
+
+      - name: Upload Studio platform artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{matrix.bundle_target}}
+          path: artifacts/native-${{matrix.bundle_target}}
+          if-no-files-found: error
+          retention-days: 7
+
+  package-release:
+    name: Build and verify stable add-on editions
+    if: github.event_name != 'push'
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check selected version for a manual stable release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REQUESTED_VERSION: ${{inputs.version}}
+        run: |
+          actual_version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
+          if [ "$actual_version" != "$REQUESTED_VERSION" ]; then
+            echo "Requested stable version $REQUESTED_VERSION does not match source version $actual_version."
+            exit 1
+          fi
+
+      - name: Build and verify stable Compact and Complete editions
+        run: python build.py release --artifact-dir artifacts --output-dir dist
+
+      - name: Upload stable versioned packages for publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: bettercharacter-stable-releases
+          path: |
+            dist/compact/
+            dist/complete/
+          if-no-files-found: error
+          retention-days: 7
+
+  package-nightly:
+    name: Package latest untested debug build (Complete layout)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Package the latest source as Nightly
+        run: python build.py nightly --artifact-dir artifacts --output-dir dist
+
+      - name: Upload Nightly build (GitHub Actions artifact only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bettercharacter-nightly
+          path: |
+            dist/nightly/better_character-nightly.zip
+            dist/nightly/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-compact:
+    name: Publish stable Compact Blender add-on
+    permissions:
+      contents: write
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: package-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bettercharacter-stable-releases
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{inputs.version}}-compact
+          target_commitish: ${{github.sha}}
+          name: BetterCharacter v${{inputs.version}} - Compact
+          body: |
+            Stable Compact edition of BetterCharacter.
+            This smaller add-on downloads the current platform's Studio binary and the floating Stage module only when requested.
+          prerelease: false
+          files: |
+            dist/compact/better_character-${{inputs.version}}-compact.zip
+            dist/compact/SHA256SUMS
+
+  publish-complete:
+    name: Publish stable Complete Blender add-on
+    permissions:
+      contents: write
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: package-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bettercharacter-stable-releases
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{inputs.version}}-complete
+          target_commitish: ${{github.sha}}
+          name: BetterCharacter v${{inputs.version}} - Complete
+          body: |
+            Stable Complete edition of BetterCharacter.
+            This optimized, tested add-on includes every Python script, the floating Stage window, Studio binaries for all supported platforms, and their runtime sidecars.
+            Separate Studio and Stage-window assets are attached for Compact installations.
+          prerelease: false
+          files: |
+            dist/complete/better_character-${{inputs.version}}-complete.zip
+            dist/complete/studio-windows-x86_64.zip
+            dist/complete/studio-linux-x86_64.zip
+            dist/complete/studio-macos-aarch64.zip
+            dist/complete/stage-window.zip
+            dist/complete/SHA256SUMS

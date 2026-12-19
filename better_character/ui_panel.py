@@ -1,7 +1,8 @@
-# BetterCharacter — Clean Native 3D Viewport Auto-Rigger N-Panel.
+# BetterCharacter — Blender setup panel and Studio / floating-window launchers.
 
 import bpy
-from . import void_window
+
+from . import native_launcher
 
 
 def _is_mesh(self, obj):
@@ -28,6 +29,19 @@ class BetterCharacterSettings(bpy.types.PropertyGroup):
 			("RADIAL", "Radial / Tentacle", "Creature with radial tentacle or tail chains"),
 		],
 		default="AUTO",
+	)
+
+	native_ui: bpy.props.EnumProperty(
+		name="Workspace",
+		description="Choose which interface to open in BetterCharacter Studio",
+		items=[
+			("stage", "Character Stage", "Front, body, hands/feet and post-edit workflow"),
+			("painting", "Painting", "Texture and weight painting workspace"),
+			("garments", "Garments", "Garment and accessory workspace"),
+			("states", "Character States", "Outfit and state management workspace"),
+			("post-edit", "Post-Edit", "Rig editing and pose testing workspace"),
+		],
+		default="stage",
 	)
 
 	include_fingers: bpy.props.BoolProperty(
@@ -91,10 +105,48 @@ class BetterCharacterSettings(bpy.types.PropertyGroup):
 	)
 
 
-class BETTERCHAR_PT_autorig(bpy.types.Panel):
-	"""Clean native Blender 3D Viewport N-Panel for BetterCharacter."""
+class BETTERCHAR_OT_launch_native_stage(bpy.types.Operator):
+	"""Open the GPUI-powered BetterCharacter Studio companion."""
 
-	bl_label = "Auto-Rigger"
+	bl_idname = "better_character.launch_native_stage"
+	bl_label = "Open BetterCharacter Studio"
+	bl_options = {'REGISTER'}
+
+	def execute(self, context):
+		try:
+			native_launcher.launch_native_ui(context.scene.better_character.native_ui)
+		except native_launcher.NativeLaunchError as exc:
+			self.report({'ERROR'}, str(exc))
+			return {'CANCELLED'}
+
+		self.report(
+			{'INFO'},
+			f"Started BetterCharacter Studio ({native_launcher.current_edition()} edition)",
+		)
+		return {'FINISHED'}
+
+
+class BETTERCHAR_OT_launch_blender_stage(bpy.types.Operator):
+	"""Open the floating Blender-native Stage window, downloading it in Compact when needed."""
+
+	bl_idname = "better_character.launch_blender_stage"
+	bl_label = "Open Blender Stage Window"
+	bl_options = {'REGISTER'}
+
+	def execute(self, context):
+		try:
+			native_launcher.register_stage_window()
+			bpy.ops.better_character.character_stage('INVOKE_DEFAULT')
+		except Exception as exc:
+			self.report({'ERROR'}, f"Could not open the Blender Stage window: {exc}")
+			return {'CANCELLED'}
+		return {'FINISHED'}
+
+
+class BETTERCHAR_PT_autorig(bpy.types.Panel):
+	"""Blender setup panel for BetterCharacter's Auto-Rigger and Studio companion."""
+
+	bl_label = "BetterCharacter"
 	bl_idname = "BETTERCHAR_PT_autorig"
 	bl_space_type = 'VIEW_3D'
 	bl_region_type = 'UI'
@@ -132,19 +184,28 @@ class BETTERCHAR_PT_autorig(bpy.types.Panel):
 		col_c.prop(props, "add_basic_face")
 		col_c.prop(props, "auto_bind_weights")
 
-		layout.separator(factor=0.4)
-		row_go = layout.row()
-		row_go.scale_y = 1.35
+		box_native = layout.box()
+		box_native.label(text="Studio", icon='WINDOW')
+		box_native.label(text=f"Installed edition: {native_launcher.current_edition()}")
+		box_native.prop(props, "native_ui", text="Workspace")
+		row_go = box_native.row()
+		row_go.scale_y = 1.4
 		row_go.operator(
-			void_window.BETTERCHAR_OT_character_stage.bl_idname,
-			text="Open Character Stage...",
+			BETTERCHAR_OT_launch_native_stage.bl_idname,
+			text="Open Studio",
 			icon='WINDOW',
+		)
+
+		box_native.operator(
+			BETTERCHAR_OT_launch_blender_stage.bl_idname,
+			text="Open Floating Blender Stage",
+			icon='VIEW3D',
 		)
 
 
 CLASSES = (
 	BetterCharacterSettings,
-	void_window.BETTERCHAR_OT_stage_action,
-	void_window.BETTERCHAR_OT_character_stage,
+	BETTERCHAR_OT_launch_native_stage,
+	BETTERCHAR_OT_launch_blender_stage,
 	BETTERCHAR_PT_autorig,
 )
