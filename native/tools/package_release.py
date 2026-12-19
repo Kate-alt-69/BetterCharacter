@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Build Compact or Complete per-platform native release assets."""
+"""Build real Compact and Complete BetterCharacter Blender extension packages."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import shutil
-import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -16,7 +15,6 @@ TARGETS = {
     "linux-x86_64": "better-character",
     "macos-aarch64": "better-character",
 }
-FORMAT_VERSION = 2
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -31,6 +29,52 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _zip_entries(path: Path, entries: dict[str, bytes]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for name in sorted(entries):
+            archive.writestr(name, entries[name])
+
+
+def _read_cargo_version(native_root: Path) -> str:
+    with (native_root / "Cargo.toml").open("rb") as handle:
+        return tomllib.load(handle)["package"]["version"]
+
+
+def _read_blender_version(addon_root: Path) -> str:
+    with (addon_root / "blender_manifest.toml").open("rb") as handle:
+        return tomllib.load(handle)["version"]
+
+
+def _source_files(addon_root: Path, *, compact: bool) -> dict[str, bytes]:
+    files: dict[str, bytes] = {}
+    for path in sorted(addon_root.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(addon_root).as_posix()
+        if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:
+            continue
+        if relative == "payload_manifest.json" or relative.startswith("native/"):
+            continue
+        if compact and relative == "void_window.py":
+            continue
+        files[relative] = path.read_bytes()
+
+    required = {
+        "__init__.py",
+        "blender_manifest.toml",
+        "native_launcher.py",
+        "native_release.json",
+        "pattern_engine.py",
+        "rig_builder.py",
+        "ui_panel.py",
+    }
+    missing = required - set(files)
+    if missing:
+        raise FileNotFoundError(f"Add-on source is missing required files: {sorted(missing)}")
+    return files
+
+
 def _runtime_files(artifact_root: Path, target: str) -> list[Path]:
     root = artifact_root / "runtime" / target
     if not root.exists():
@@ -41,181 +85,163 @@ def _runtime_files(artifact_root: Path, target: str) -> list[Path]:
     )
 
 
-def _zip_tree(source_root: Path, destination: Path) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(
-        destination,
-        "w",
-        compression=zipfile.ZIP_DEFLATED,
-        compresslevel=9,
-    ) as archive:
-        for path in sorted(source_root.rglob("*")):
-            if path.is_file():
-                archive.write(path, path.relative_to(source_root).as_posix())
-
-
-def _read_cargo_version(native_root: Path) -> str | None:
-    cargo_manifest = (native_root / "Cargo.toml").read_text(encoding="utf-8")
-    in_package = False
-    for line in cargo_manifest.splitlines():
-        item = line.strip()
-        if item.startswith("["):
-            in_package = item == "[package]"
-        elif in_package and item.startswith("version") and "=" in item:
-            return item.split("=", 1)[1].strip().strip('"')
-    return None
+def _write_checksums(folder: Path, assets: list[Path]) -> Path:
+    lines = [f"{sha256_file(asset)}  {asset.name}" for asset in sorted(assets)]
+    checksum_file = folder / "SHA256SUMS"
+    checksum_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return checksum_file
 
 
 def build_release(
     artifact_dir: Path,
-    native_root: Path,
+    repo_root: Path,
     output_dir: Path,
     version: str,
-    channel: str,
-) -> tuple[Path, Path]:
-    if channel not in {"compact", "complete"}:
-        raise ValueError("channel must be compact or complete")
-    if not version or any(character not in "0123456789.-" for character in version):
-        raise ValueError("version must be a plain numeric semantic version")
+) -> dict[str, list[Path]]:
+    repo_root = repo_root.resolve()
+    native_root = repo_root / "native"
+    addon_root = repo_root / "better_character"
+
     if _read_cargo_version(native_root) != version:
         raise ValueError("Release version must match native/Cargo.toml package version")
+    if _read_blender_version(addon_root) != version:
+        raise ValueError("Release version must match better_character/blender_manifest.toml")
+    config = json.loads((addon_root / "native_release.json").read_text(encoding="utf-8"))
+    if config.get("schema_version") != 2 or config.get("version") != version:
+        raise ValueError("Release version/configuration mismatch")
 
-    release_config_path = native_root.parent / "better_character" / "native_release.json"
-    release_config = json.loads(release_config_path.read_text(encoding="utf-8"))
-    if release_config.get("version") != version:
-        raise ValueError("Release version must match better_character/native_release.json")
+    for edition in ("compact", "complete"):
+        expected_tag = f"v{version}-{edition}"
+        if config["editions"][edition]["tag"] != expected_tag:
+            raise ValueError(f"native_release.json must pin {expected_tag}")
 
-    channels = release_config["channels"]
-    expected_tag = channels[channel]["tag"]
-    tag = f"v{version}-{channel}"
-    if expected_tag != tag:
-        raise ValueError(
-            f"Release pin mismatch: update native_release.json to version {version} and tag {tag} before publishing"
-        )
+    compact_dir = output_dir / "compact"
+    complete_dir = output_dir / "complete"
+    compact_dir.mkdir(parents=True, exist_ok=True)
+    complete_dir.mkdir(parents=True, exist_ok=True)
 
-    assets = release_config["assets"]
-    index_name = assets["index_bundle"]
-    platform_pattern = assets["platform_bundle_pattern"]
-    checksum_name = assets["checksum_bundle"]
-    output_dir.mkdir(parents=True, exist_ok=True)
+    # Keep separately downloadable payload assets in Complete's GitHub Release.
+    # Compact references these exact files from its embedded component manifest.
+    studio_components: dict[str, dict[str, object]] = {}
+    studio_assets: list[Path] = []
+    for target, executable_name in TARGETS.items():
+        artifact_root = artifact_dir / f"native-{target}"
+        binary = artifact_root / executable_name
+        if not binary.is_file():
+            raise FileNotFoundError(f"Missing Studio binary build artifact: {binary}")
 
-    checksum_lines: list[str] = []
-    target_manifest: dict[str, dict[str, object]] = {}
-    with tempfile.TemporaryDirectory(prefix="better-character-release-") as temp:
-        root = Path(temp)
-        index_root = root / "index"
-        index_root.mkdir()
-
-        for target, executable_name in TARGETS.items():
-            artifact_root = artifact_dir / f"native-{target}"
-            binary = artifact_root / executable_name
-            if not binary.is_file():
-                raise FileNotFoundError(f"Missing build artifact: {binary}")
-
-            asset_name = platform_pattern.format(target=target)
-            platform_root = root / target
-            binary_member = f"bin/{target}/{executable_name}"
-            binary_destination = platform_root / binary_member
-            binary_destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(binary, binary_destination)
-
-            runtime_sources = _runtime_files(artifact_root, target)
-            runtime_members = [
-                source.relative_to(artifact_root).as_posix()
-                for source in runtime_sources
-            ]
-
-            if channel == "complete":
-                for source, relative in zip(runtime_sources, runtime_members):
-                    destination = platform_root / relative
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(source, destination)
-
-            platform_bundle = output_dir / asset_name
-            _zip_tree(platform_root, platform_bundle)
-
-            target_manifest[target] = {
-                "asset": asset_name,
-                "binary": binary_member,
-                "runtime": runtime_members,
-            }
-
-        manifest = {
-            "format_version": FORMAT_VERSION,
-            "version": version,
-            "release_tag": tag,
-            "channel": channel,
-            "targets": target_manifest,
+        component_entries: dict[str, bytes] = {
+            f"bin/{target}/{executable_name}": binary.read_bytes()
         }
-        manifest_path = index_root / "manifest.json"
-        manifest_path.write_text(
-            json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
+        for runtime_file in _runtime_files(artifact_root, target):
+            relative = runtime_file.relative_to(artifact_root).as_posix()
+            component_entries[relative] = runtime_file.read_bytes()
+
+        asset_name = config["components"]["studio_asset_pattern"].format(target=target)
+        asset_path = complete_dir / asset_name
+        _zip_entries(asset_path, component_entries)
+        studio_assets.append(asset_path)
+
+        studio_components[target] = {
+            "asset": asset_name,
+            "sha256": sha256_file(asset_path),
+            "members": {
+                name: sha256_bytes(data)
+                for name, data in sorted(component_entries.items())
+            },
+        }
+
+    stage_window_source = addon_root / "void_window.py"
+    if not stage_window_source.is_file():
+        raise FileNotFoundError(f"Missing floating Blender Stage module: {stage_window_source}")
+    stage_window_name = config["components"]["stage_window_asset"]
+    stage_window_path = complete_dir / stage_window_name
+    stage_window_entries = {"void_window.py": stage_window_source.read_bytes()}
+    _zip_entries(stage_window_path, stage_window_entries)
+    stage_window_component = {
+        "asset": stage_window_name,
+        "sha256": sha256_file(stage_window_path),
+        "members": {
+            name: sha256_bytes(data)
+            for name, data in stage_window_entries.items()
+        },
+    }
+
+    edition_outputs: dict[str, list[Path]] = {}
+    for edition, folder in (("compact", compact_dir), ("complete", complete_dir)):
+        packaged_files = _source_files(addon_root, compact=(edition == "compact"))
+
+        if edition == "complete":
+            # Complete contains all three Studio binaries and all runtime sidecars
+            # inside the actual installable Blender extension ZIP.
+            for target, executable_name in TARGETS.items():
+                artifact_root = artifact_dir / f"native-{target}"
+                binary = artifact_root / executable_name
+                packaged_files[f"native/bin/{target}/{executable_name}"] = binary.read_bytes()
+                for runtime_file in _runtime_files(artifact_root, target):
+                    relative = runtime_file.relative_to(artifact_root / "runtime").as_posix()
+                    packaged_files[f"native/runtime/{relative}"] = runtime_file.read_bytes()
+
+        payload_manifest = {
+            "schema_version": 1,
+            "version": version,
+            "edition": edition,
+            "files": {
+                name: sha256_bytes(data)
+                for name, data in sorted(packaged_files.items())
+            },
+            "components": {
+                "studio": studio_components,
+                "stage_window": stage_window_component,
+            },
+        }
+        packaged_files["payload_manifest.json"] = (
+            json.dumps(payload_manifest, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+
+        addon_asset = config["editions"][edition]["addon_asset"]
+        addon_path = folder / addon_asset
+        _zip_entries(
+            addon_path,
+            {
+                f"better_character/{name}": data
+                for name, data in packaged_files.items()
+            },
         )
 
-        index_bundle = output_dir / index_name
-        _zip_tree(index_root, index_bundle)
+        release_assets = [addon_path]
+        if edition == "complete":
+            release_assets.extend(studio_assets)
+            release_assets.append(stage_window_path)
+        checksum_path = _write_checksums(folder, release_assets)
+        edition_outputs[edition] = [*release_assets, checksum_path]
 
-    # SHA256SUMS covers the small index, its members, every platform archive,
-    # and each file inside every platform archive. The target-specific prefix
-    # prevents identical member paths from different archives being ambiguous.
-    checksum_lines.append(f"{sha256_file(index_bundle)}  {index_name}")
-    with zipfile.ZipFile(index_bundle, "r") as index_archive:
-        for info in sorted(index_archive.infolist(), key=lambda item: item.filename):
-            if not info.is_dir():
-                checksum_lines.append(
-                    f"{sha256_bytes(index_archive.read(info))}  {info.filename}"
-                )
+        print(
+            f"{edition}: {addon_asset} ({addon_path.stat().st_size:,} bytes); "
+            f"{len(packaged_files) - 1} add-on files"
+        )
 
-    for target in TARGETS:
-        asset_name = platform_pattern.format(target=target)
-        platform_bundle = output_dir / asset_name
-        checksum_lines.append(f"{sha256_file(platform_bundle)}  {asset_name}")
-        with zipfile.ZipFile(platform_bundle, "r") as archive:
-            for info in sorted(archive.infolist(), key=lambda item: item.filename):
-                if not info.is_dir():
-                    checksum_lines.append(
-                        f"{sha256_bytes(archive.read(info))}  {asset_name}::{info.filename}"
-                    )
-
-    checksum_text = "\n".join(checksum_lines) + "\n"
-    checksum_path = output_dir / checksum_name
-    with tempfile.TemporaryDirectory(prefix="better-character-checksum-") as temp:
-        checksum_file = Path(temp) / "SHA256SUMS"
-        checksum_file.write_text(checksum_text, encoding="utf-8")
-        with zipfile.ZipFile(
-            checksum_path,
-            "w",
-            compression=zipfile.ZIP_DEFLATED,
-            compresslevel=9,
-        ) as archive:
-            archive.write(checksum_file, assets["checksum_member"])
-
-    return index_bundle, checksum_path
+    return edition_outputs
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact-dir", required=True, type=Path)
-    parser.add_argument("--native-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--channel", required=True, choices=("compact", "complete"))
     args = parser.parse_args()
 
-    index_bundle, checksum = build_release(
+    outputs = build_release(
         artifact_dir=args.artifact_dir,
-        native_root=args.native_root,
+        repo_root=args.repo_root,
         output_dir=args.output_dir,
         version=args.version,
-        channel=args.channel,
     )
-    print(f"Created {index_bundle} ({index_bundle.stat().st_size:,} bytes)")
-    print(f"Created {checksum} ({checksum.stat().st_size:,} bytes)")
-    for target in TARGETS:
-        asset_name = f"bin-{target}.zip"
-        asset = args.output_dir / asset_name
-        print(f"Created {asset} ({asset.stat().st_size:,} bytes)")
+    for edition, paths in outputs.items():
+        print(f"{edition.title()} release assets:")
+        for path in paths:
+            print(f"  {path} ({path.stat().st_size:,} bytes)")
     return 0
 
 

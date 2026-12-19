@@ -24,7 +24,7 @@ on:
         default: "0.1.0"
         type: string
       publish:
-        description: "Publish the Compact and Complete Blender add-on releases"
+        description: "Publish both installable Blender addon editions"
         required: true
         default: false
         type: boolean
@@ -32,10 +32,13 @@ on:
 permissions:
   contents: read
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
   build:
-    name: Build Studio ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+    name: Build Studio ${{matrix.target}}
+    runs-on: ${{matrix.os}}
     strategy:
       fail-fast: false
       matrix:
@@ -54,7 +57,6 @@ jobs:
             executable: better-character
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Linux development libraries
         if: runner.os == 'Linux'
         run: |
@@ -69,7 +71,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{matrix.target}}
           components: rustfmt
 
       - name: Cache Cargo
@@ -79,9 +81,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target
-          key: ${{ runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('native/Cargo.toml') }}
+          key: ${{runner.os}}-${{matrix.target}}-cargo-${{hashFiles('native/Cargo.toml')}}
           restore-keys: |
-            ${{ runner.os }}-${{ matrix.target }}-cargo-
+            ${{runner.os}}-${{matrix.target}}-cargo-
 
       - name: Validate Blender add-on source and tests
         if: runner.os == 'Linux'
@@ -94,32 +96,32 @@ jobs:
 
       - name: Build Studio companion
         env:
-          RUSTFLAGS: ${{ matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || '' }}
-        run: cargo build --manifest-path native/Cargo.toml --release --target ${{ matrix.target }}
+          RUSTFLAGS: ${{matrix.target == 'x86_64-pc-windows-msvc' && '-C target-feature=+crt-static' || ''}}
+        run: cargo build --manifest-path native/Cargo.toml --release --target ${{matrix.target}}
 
       - name: Run native tests
         if: runner.os == 'Linux'
-        run: cargo test --manifest-path native/Cargo.toml --target ${{ matrix.target }}
+        run: cargo test --manifest-path native/Cargo.toml --target ${{matrix.target}}
 
       - name: Prepare Studio platform artifact
         shell: bash
         run: |
           set -euo pipefail
-          artifact_dir="artifacts/native-${{ matrix.bundle_target }}"
+          artifact_dir="artifacts/native-${{matrix.bundle_target}}"
           mkdir -p "$artifact_dir"
-          binary="native/target/${{ matrix.target }}/release/${{ matrix.executable }}"
-          if [ "${{ matrix.bundle_target }}" = "linux-x86_64" ]; then
+          binary="native/target/${{matrix.target}}/release/${{matrix.executable}}"
+          if [ "${{matrix.bundle_target}}" = "linux-x86_64" ]; then
             python native/tools/stage_linux_runtime.py \
               --binary "$binary" \
               --runtime-dir "$artifact_dir/runtime/linux-x86_64"
           fi
-          cp "$binary" "$artifact_dir/${{ matrix.executable }}"
+          cp "$binary" "$artifact_dir/${{matrix.executable}}"
 
       - name: Upload Studio platform artifact
         uses: actions/upload-artifact@v4
         with:
-          name: native-${{ matrix.bundle_target }}
-          path: artifacts/native-${{ matrix.bundle_target }}
+          name: native-${{matrix.bundle_target}}
+          path: artifacts/native-${{matrix.bundle_target}}
           if-no-files-found: error
           retention-days: 7
 
@@ -158,40 +160,59 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
-    name: Publish ${{ matrix.edition }} Blender add-on
+  publish-compact:
+    name: Publish Compact Blender add-on
     permissions:
       contents: write
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: package
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        edition: [compact, complete]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: bettercharacter-release-bundles
           path: dist
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ inputs.version }}-${{ matrix.edition }}
-          target_commitish: ${{ github.sha }}
-          name: BetterCharacter v${{ inputs.version }} - ${{ matrix.edition }}
+          tag_name: v${{inputs.version}}-compact
+          target_commitish: ${{github.sha}}
+          name: BetterCharacter v${{inputs.version}} - Compact
           body: |
-            BetterCharacter Blender 4.2+ extension.
-
-            ${{ matrix.edition == 'compact' && 'Compact is the small add-on edition. It downloads the separate Studio application for the current platform when Native UI is first opened, and downloads the floating Blender Stage window module only when the Blender fallback is opened. No unused platform binaries are downloaded.' || 'Complete is the self-contained add-on edition. The extension ZIP includes all Python scripts, the floating Blender Stage window module, Studio binaries for Windows x64, Linux x64 and macOS Apple Silicon, and the staged runtime files required by those binaries.' }}
-
-            Install the matching ZIP from this release using Blender Preferences → Get Extensions → Install from Disk.
+            Compact is the smaller BetterCharacter Blender extension.
+            It includes the add-on's core scripts and downloads the separate Studio binary for the current platform and floating Stage window module only when used.
           prerelease: true
           files: |
-            dist/${{ matrix.edition }}/better_character-${{ matrix.edition }}.zip
-            dist/${{ matrix.edition }}/SHA256SUMS
-            ${{ matrix.edition == 'complete' && 'dist/complete/studio-windows-x86_64.zip' || '' }}
-            ${{ matrix.edition == 'complete' && 'dist/complete/studio-linux-x86_64.zip' || '' }}
-            ${{ matrix.edition == 'complete' && 'dist/complete/studio-macos-aarch64.zip' || '' }}
-            ${{ matrix.edition == 'complete' && 'dist/complete/stage-window.zip' || '' }}
+            dist/compact/better_character-compact.zip
+            dist/compact/SHA256SUMS
+
+  publish-complete:
+    name: Publish Complete Blender add-on
+    permissions:
+      contents: write
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bettercharacter-release-bundles
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{inputs.version}}-complete
+          target_commitish: ${{github.sha}}
+          name: BetterCharacter v${{inputs.version}} - Complete
+          body: |
+            Complete is the self-contained BetterCharacter Blender extension.
+            Its add-on ZIP includes every Python script, the floating Stage window module, Studio binaries for all supported platforms, and their staged runtime files.
+            Separate Studio and Stage-window assets are also attached so Compact installations can fetch only what they need.
+          prerelease: true
+          files: |
+            dist/complete/better_character-complete.zip
+            dist/complete/studio-windows-x86_64.zip
+            dist/complete/studio-linux-x86_64.zip
+            dist/complete/studio-macos-aarch64.zip
+            dist/complete/stage-window.zip
+            dist/complete/SHA256SUMS
