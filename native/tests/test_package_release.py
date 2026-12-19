@@ -113,6 +113,32 @@ class ReleasePackagingTests(unittest.TestCase):
         compact_assets = {path.name for path in outputs["compact"]}
         self.assertEqual(compact_assets, {"better_character-compact.zip", "SHA256SUMS"})
 
+    def test_nightly_build_is_complete_only_and_uses_no_release_edition(self):
+        outputs = build_release(
+            self.artifacts,
+            self.repo,
+            self.output,
+            "0.1.0",
+            editions=("complete",),
+            channel="nightly",
+        )
+        self.assertEqual(set(outputs), {"complete"})
+        verify_release_root(
+            self.output,
+            self.repo,
+            "0.1.0",
+            editions=("complete",),
+            channel="nightly",
+        )
+
+        nightly_zip = self.output / "complete" / "better_character-nightly-complete.zip"
+        self.assertTrue(nightly_zip.is_file())
+        self.assertFalse((self.output / "compact" / "better_character-compact.zip").exists())
+        with zipfile.ZipFile(nightly_zip, "r") as archive:
+            manifest = json.loads(archive.read("better_character/payload_manifest.json"))
+        self.assertEqual(manifest["edition"], "complete")
+        self.assertEqual(manifest["channel"], "nightly")
+
     def test_missing_studio_binary_stops_release_build(self):
         (self.artifacts / "native-linux-x86_64" / "better-character").unlink()
         with self.assertRaises(FileNotFoundError):
