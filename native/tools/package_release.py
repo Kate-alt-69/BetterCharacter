@@ -92,6 +92,29 @@ def _write_checksums(folder: Path, assets: list[Path]) -> Path:
     return checksum_file
 
 
+def _verify_build_artifact(artifact_root: Path, target: str, expected_profile: str) -> None:
+    metadata_path = artifact_root / "build-info.json"
+    if not metadata_path.is_file():
+        raise FileNotFoundError(f"Missing sidecar build metadata: {metadata_path}")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    if (
+        metadata.get("schema_version") != 1
+        or metadata.get("target") != target
+        or metadata.get("profile") != expected_profile
+    ):
+        raise ValueError(
+            f"Studio artifact {target} must be a {expected_profile} build; "
+            f"found target={metadata.get('target')!r}, profile={metadata.get('profile')!r}"
+        )
+    binary_name = TARGETS[target]
+    binary = artifact_root / binary_name
+    expected_hash = metadata.get("binary_sha256")
+    if not binary.is_file() or not isinstance(expected_hash, str):
+        raise FileNotFoundError(f"Studio artifact binary or digest is missing: {binary}")
+    if sha256_file(binary) != expected_hash:
+        raise ValueError(f"Studio {target} binary does not match its build-info.json digest")
+
+
 def build_release(
     artifact_dir: Path,
     repo_root: Path,
@@ -99,7 +122,6 @@ def build_release(
     version: str,
     *,
     editions: tuple[str, ...] = ("compact", "complete"),
-    channel: str = "release",
 ) -> dict[str, list[Path]]:
     repo_root = repo_root.resolve()
     native_root = repo_root / "native"
@@ -108,16 +130,6 @@ def build_release(
     allowed_editions = {"compact", "complete"}
     if not editions or len(set(editions)) != len(editions) or not set(editions) <= allowed_editions:
         raise ValueError("Select one or more unique editions: compact and/or complete")
-    if "compact" in editions and "complete" not in editions:
-        # Compact downloads its platform components from the matching Complete tag.
-        # The component archives are still generated here, but the Complete edition
-        # must be published separately from this same source/version.
-        pass
-    if channel not in {"release", "nightly"}:
-        raise ValueError("Build channel must be 'release' or 'nightly'")
-    if channel == "nightly" and editions != ("complete",):
-        raise ValueError("Nightly builds are Complete-only; Compact is not a nightly edition")
-
     if _read_cargo_version(native_root) != version:
         raise ValueError("Release version must match native/Cargo.toml package version")
     if _read_blender_version(addon_root) != version:
@@ -142,6 +154,7 @@ def build_release(
     studio_assets: list[Path] = []
     for target, executable_name in TARGETS.items():
         artifact_root = artifact_dir / f"native-{target}"
+        _verify_build_artifact(artifact_root, target, "release")
         binary = artifact_root / executable_name
         if not binary.is_file():
             raise FileNotFoundError(f"Missing Studio binary build artifact: {binary}")
@@ -203,7 +216,10 @@ def build_release(
             "schema_version": 1,
             "version": version,
             "edition": edition,
-            "channel": channel,
+            "layout": edition,
+            "channel": "release",
+            "profile": "release",
+            "tested": True,
             "files": {
                 name: sha256_bytes(data)
                 for name, data in sorted(packaged_files.items())
@@ -218,8 +234,6 @@ def build_release(
         ).encode("utf-8")
 
         addon_asset = config["editions"][edition]["addon_asset"]
-        if channel == "nightly" and edition == "complete":
-            addon_asset = "better_character-nightly-complete.zip"
         addon_path = folder / addon_asset
         _zip_entries(
             addon_path,
@@ -242,6 +256,116 @@ def build_release(
         )
 
     return edition_outputs
+
+
+def build_nightly(
+    artifact_dir: Path,
+    repo_root: Path,
+    output_dir: Path,
+    version: str,
+    *,
+    source_commit: str = "",
+) -> tuple[Path, Path]:
+    """Package the latest debug sidecars as one untested, Complete-layout Nightly ZIP."""
+    repo_root = repo_root.resolve()
+    artifact_dir = artifact_dir.resolve()
+    addon_root = repo_root / "better_character"
+    native_root = repo_root / "native"
+
+    if _read_cargo_version(native_root) != version:
+        raise ValueError("Nightly version must match native/Cargo.toml")
+    if _read_blender_version(addon_root) != version:
+        raise ValueError("Nightly version must match better_character/blender_manifest.toml")
+    config = json.loads((addon_root / "native_release.json").read_text(encoding="utf-8"))
+    if config.get("schema_version") != 2 or config.get("version") != version:
+        raise ValueError("Nightly version/configuration mismatch")
+    if source_commit and (
+        len(source_commit) != 40
+        or any(character not in "0123456789abcdefABCDEF" for character in source_commit)
+    ):
+        raise ValueError("Nightly source_commit must be a full 40-character Git commit SHA")
+
+    packaged_files = _source_files(addon_root, compact=False)
+    studio_components: dict[str, dict[str, object]] = {}
+
+    for target, executable_name in TARGETS.items():
+        artifact_root = artifact_dir / f"native-{target}"
+        _verify_build_artifact(artifact_root, target, "debug")
+        binary = artifact_root / executable_name
+        binary_member = f"native/bin/{target}/{executable_name}"
+        packaged_files[binary_member] = binary.read_bytes()
+
+        component_members = {
+            f"bin/{target}/{executable_name}": sha256_bytes(binary.read_bytes())
+        }
+        for runtime_file in _runtime_files(artifact_root, target):
+            relative = runtime_file.relative_to(artifact_root / "runtime").as_posix()
+            packaged_member = f"native/runtime/{relative}"
+            packaged_files[packaged_member] = runtime_file.read_bytes()
+            component_members[f"runtime/{relative}"] = sha256_bytes(runtime_file.read_bytes())
+
+        studio_components[target] = {"members": component_members}
+
+    stage_window = addon_root / "void_window.py"
+    if not stage_window.is_file():
+        raise FileNotFoundError(f"Nightly Complete layout is missing {stage_window}")
+    stage_window_bytes = stage_window.read_bytes()
+
+    manifest = {
+        "schema_version": 1,
+        "version": version,
+        "edition": "nightly",
+        "layout": "complete",
+        "channel": "nightly",
+        "profile": "debug",
+        "tested": False,
+        "source_commit": source_commit or None,
+        "targets": list(TARGETS),
+        "files": {
+            name: sha256_bytes(data)
+            for name, data in sorted(packaged_files.items())
+        },
+        "components": {
+            "studio": studio_components,
+            "stage_window": {
+                "members": {"void_window.py": sha256_bytes(stage_window_bytes)}
+            },
+        },
+    }
+    packaged_files["payload_manifest.json"] = (
+        json.dumps(manifest, indent=2, sort_keys=True) + "\\n"
+    ).encode("utf-8")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    addon_path = output_dir / "better_character-nightly.zip"
+    temporary = addon_path.with_name(addon_path.name + ".part")
+    checksum_path = output_dir / "SHA256SUMS"
+    try:
+        _zip_entries(
+            temporary,
+            {
+                f"better_character/{name}": data
+                for name, data in packaged_files.items()
+            },
+        )
+        with zipfile.ZipFile(temporary, "r") as archive:
+            corrupt_entry = archive.testzip()
+            if corrupt_entry:
+                raise RuntimeError(f"Nightly ZIP failed CRC validation at {corrupt_entry}")
+        temporary.replace(addon_path)
+        checksum_path.write_text(
+            f"{sha256_file(addon_path)}  {addon_path.name}\\n",
+            encoding="utf-8",
+        )
+    finally:
+        temporary.unlink(missing_ok=True)
+
+    print(
+        f"Nightly Complete-layout ZIP: {addon_path} "
+        f"({addon_path.stat().st_size:,} bytes)"
+    )
+    print("Profile: debug (unoptimized); tests: not run; this is not a stable release.")
+    return addon_path, checksum_path
 
 
 def main() -> int:
