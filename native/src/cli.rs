@@ -59,9 +59,8 @@ where
 	}
 
 	let mode = match selected_ui {
-		Some(value) => UiMode::parse(&value).ok_or_else(|| {
-			format!("unknown UI '{value}'. Use --list-uis to see available UIs.")
-		})?,
+		Some(value) => UiMode::parse(&value)
+			.ok_or_else(|| format!("unknown UI '{value}'. Use --list-uis to see available UIs."))?,
 		None => UiMode::Stage,
 	};
 

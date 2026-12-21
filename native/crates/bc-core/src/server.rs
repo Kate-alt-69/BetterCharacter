@@ -64,7 +64,8 @@ impl CoreSession {
 			pose_euler_deg: HashMap::new(),
 			blender_queue: Vec::new(),
 			pending_ui_wake: None,
-			notice: "core.exe ready — sample 3D humanoid loaded until Blender pushes a mesh.".to_string(),
+			notice: "core.exe ready — sample 3D humanoid loaded until Blender pushes a mesh."
+				.to_string(),
 		};
 		session.load_mesh_internal(mesh, RigConfig::default(), false);
 		session
@@ -466,7 +467,10 @@ pub fn serve(port: u16) -> io::Result<()> {
 		version: env!("CARGO_PKG_VERSION").to_string(),
 	};
 	let ep_path = endpoint_file_path();
-	std::fs::write(&ep_path, serde_json::to_string_pretty(&endpoint).unwrap_or_default())?;
+	std::fs::write(
+		&ep_path,
+		serde_json::to_string_pretty(&endpoint).unwrap_or_default(),
+	)?;
 
 	let session = Arc::new(Mutex::new(CoreSession::new()));
 	let shutdown = Arc::new(AtomicBool::new(false));

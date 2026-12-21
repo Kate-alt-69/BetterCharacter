@@ -50,10 +50,18 @@ impl RigStage {
 	/// Concise guidance line shown in the AutoRig header/status area.
 	pub const fn description(self) -> &'static str {
 		match self {
-			Self::Front => "Confirm which side of the character is facing forward before placing joints.",
-			Self::Body => "Drag body pointers inside the mesh volume. Mirror X keeps paired joints symmetric.",
-			Self::Hands => "Refine finger and toe chains anchored to the confirmed wrist and ankle joints.",
-			Self::PostEdit => "Preview the solved rig, test 3D pose rotations, and push the armature to Blender.",
+			Self::Front => {
+				"Confirm which side of the character is facing forward before placing joints."
+			}
+			Self::Body => {
+				"Drag body pointers inside the mesh volume. Mirror X keeps paired joints symmetric."
+			}
+			Self::Hands => {
+				"Refine finger and toe chains anchored to the confirmed wrist and ankle joints."
+			}
+			Self::PostEdit => {
+				"Preview the solved rig, test 3D pose rotations, and push the armature to Blender."
+			}
 		}
 	}
 }

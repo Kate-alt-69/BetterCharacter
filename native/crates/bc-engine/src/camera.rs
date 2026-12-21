@@ -145,10 +145,9 @@ impl OrbitCamera {
 			(origin, b.forward)
 		} else {
 			let tan_half = (self.fov_y * 0.5).tan();
-			let dir = (b.forward
-				+ b.right * (ndc_x * aspect * tan_half)
-				+ b.up * (ndc_y * tan_half))
-				.normalized();
+			let dir =
+				(b.forward + b.right * (ndc_x * aspect * tan_half) + b.up * (ndc_y * tan_half))
+					.normalized();
 			(b.eye, dir)
 		}
 	}

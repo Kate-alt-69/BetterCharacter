@@ -190,6 +190,7 @@ def build_sidecar(
         "build",
         "--manifest-path",
         str(CARGO_MANIFEST),
+        "--workspace",
         "--bin",
         "better-character",
         "--bin",
@@ -296,6 +297,16 @@ def package_development_host(
     binary_member = f"native/bin/{bundle_target}/{executable}"
     packaged_files[binary_member] = binary.read_bytes()
 
+    studio_members = {
+        f"bin/{bundle_target}/{executable}": _sha256(packaged_files[binary_member]),
+    }
+    core_exec = "core.exe" if bundle_target == "windows-x86_64" else "core"
+    core_binary = artifact_root / core_exec
+    if core_binary.is_file() and core_binary.stat().st_size > 0:
+        core_member = f"native/bin/{bundle_target}/{core_exec}"
+        packaged_files[core_member] = core_binary.read_bytes()
+        studio_members[f"bin/{bundle_target}/{core_exec}"] = _sha256(packaged_files[core_member])
+
     runtime_root = artifact_root / "runtime" / bundle_target
     runtime_members = {}
     if runtime_root.is_dir():
@@ -326,7 +337,7 @@ def package_development_host(
             "studio": {
                 bundle_target: {
                     "members": {
-                        f"bin/{bundle_target}/{executable}": _sha256(packaged_files[binary_member]),
+                        **studio_members,
                         **runtime_members,
                     }
                 }
@@ -409,6 +420,28 @@ def _package_prebuilt_editions(
     return outputs
 
 
+
+def _build_better_texturing(output_dir: Path | None = None, *, validate_only: bool = False) -> Path | None:
+    """Validate or package the sibling BetterTexture-ing extension alongside BetterCharacter."""
+    bt_script = ROOT / "BetterTexture-ing" / "build.py"
+    if not bt_script.is_file():
+        return None
+    if validate_only:
+        result = subprocess.run([sys.executable, str(bt_script), "validate"], cwd=ROOT, check=False)
+        if result.returncode != 0:
+            raise RuntimeError(f"BetterTexture-ing validation failed with exit code {result.returncode}")
+        return None
+    dest = _resolve_path(output_dir or DEFAULT_OUTPUT_DIR) / "texturing"
+    result = subprocess.run(
+        [sys.executable, str(bt_script), "package", "--output-dir", str(dest)],
+        cwd=ROOT,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"BetterTexture-ing build failed with exit code {result.returncode}")
+    return dest
+
+
 def _build_dev(args: argparse.Namespace) -> int:
     version = _read_version()
     count = validate_python_files()
@@ -427,6 +460,7 @@ def _build_dev(args: argparse.Namespace) -> int:
         target_triple,
         profile,
     )
+    _build_better_texturing(args.output_dir)
     return 0
 
 
@@ -452,16 +486,33 @@ def _build_addon(args: argparse.Namespace) -> int:
         args.output_dir,
         editions=(args.edition,),
     )
+    _build_better_texturing(args.output_dir)
     return 0
 
 
 def _build_release(args: argparse.Namespace) -> int:
     _read_version()
+    resolved_artifacts = _resolve_path(args.artifact_dir)
+    expected_targets = ("windows-x86_64", "linux-x86_64", "macos-aarch64")
+    missing_targets = [
+        target
+        for target in expected_targets
+        if not (resolved_artifacts / f"native-{target}" / "build-info.json").is_file()
+    ]
+    if missing_targets and not os.environ.get("GITHUB_ACTIONS"):
+        print(
+            f"Note: 3-OS Complete release requires prebuilt artifacts for {missing_targets} "
+            "(built across Windows/Linux/macOS runners in GitHub Actions)."
+        )
+        print("Building optimized release host add-on + BetterTexture-ing locally instead...")
+        args.profile = "release"
+        return _build_dev(args)
     _package_prebuilt_editions(
         args.artifact_dir,
         args.output_dir,
         editions=("compact", "complete"),
     )
+    _build_better_texturing(args.output_dir)
     return 0
 
 
@@ -487,6 +538,7 @@ def _build_nightly(args: argparse.Namespace) -> int:
     print(f"Nightly package: {addon_path}")
     print(f"Nightly checksum: {checksum_path}")
     print("Nightly is a fresh, unoptimized debug build in the Complete layout; no tests or stable release publishing are performed.")
+    _build_better_texturing(args.output_dir)
     return 0
 
 
@@ -545,6 +597,7 @@ def main() -> int:
             version = _read_version()
             count = validate_python_files()
             print(f"OK: validated {count} add-on Python files (version {version}).")
+            _build_better_texturing(validate_only=True)
             return 0
 
         if args.mode == "dev":

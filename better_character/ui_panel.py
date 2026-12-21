@@ -3,8 +3,10 @@
 import time
 import bpy
 
+from . import auto_updater
 from . import core_bridge
 from . import native_launcher
+from . import texturing_bridge
 
 
 def _is_mesh(self, obj):
@@ -212,6 +214,46 @@ class BETTERCHAR_PT_autorig(bpy.types.Panel):
 			text="Open Floating Blender Stage",
 			icon='VIEW3D',
 		)
+
+		box_tex = layout.box()
+		bt_mod, bt_ver = texturing_bridge.find_installed_module()
+		if bt_mod is not None:
+			box_tex.label(text=f"BetterTexture-ing v{bt_ver}", icon='TEXTURE')
+			row_prep = box_tex.row()
+			row_prep.scale_y = 1.2
+			row_prep.operator(
+				"better_character.prepare_painting",
+				text="Prepare Mesh for Painting",
+				icon='TPAINT_HLT',
+			)
+			row_swap = box_tex.row(align=True)
+			row_swap.operator(
+				"better_character.install_texturing_disk",
+				text="Swap Version (.zip)",
+				icon='FILE_FOLDER',
+			)
+			row_swap.operator(
+				"better_character.install_texturing_github",
+				text="Update",
+				icon='IMPORT',
+			)
+		else:
+			box_tex.label(text="BetterTexture-ing (Optional)", icon='TEXTURE')
+			row_inst = box_tex.row(align=True)
+			row_inst.operator(
+				"better_character.install_texturing_github",
+				text="Auto-Install",
+				icon='IMPORT',
+			)
+			row_inst.operator(
+				"better_character.install_texturing_disk",
+				text="Install from Disk",
+				icon='FILE_FOLDER',
+			)
+
+		row_upd = layout.row(align=True)
+		row_upd.label(text=auto_updater.get_status_line(), icon='URL')
+		row_upd.operator("better_character.check_updates", text="", icon='FILE_REFRESH')
 
 
 CLASSES = (

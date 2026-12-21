@@ -51,7 +51,10 @@ fn main() {
 		}
 		"--status" => match CoreClient::discover() {
 			Ok(client) => match client.call(&CoreRequest::Ping) {
-				Ok(resp) => println!("{}", serde_json::to_string_pretty(&resp).unwrap_or_default()),
+				Ok(resp) => println!(
+					"{}",
+					serde_json::to_string_pretty(&resp).unwrap_or_default()
+				),
 				Err(err) => {
 					eprintln!("core: ping failed: {err}");
 					std::process::exit(1);

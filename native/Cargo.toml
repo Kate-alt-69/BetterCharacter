@@ -26,8 +26,6 @@ bc-engine = { path = "crates/bc-engine" }
 bc-ipc = { path = "crates/bc-ipc" }
 gpui = { git = "https://github.com/zed-industries/gpui", rev = "0905f884a690af7dd70e260767bad81ec3d8c862", default-features = false, features = ["font-kit", "wayland", "x11"] }
 gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "0905f884a690af7dd70e260767bad81ec3d8c862", default-features = false, features = ["font-kit", "wayland", "x11"] }
-image = { version = "0.25", default-features = false }
-smallvec = "1.15"
 
 [profile.release]
 lto = "thin"

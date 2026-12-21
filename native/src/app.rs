@@ -18,15 +18,14 @@ use bc_ipc::{
 	SessionState,
 };
 use gpui::{
-	App, Bounds, Context, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-	Render, RenderImage, ScrollDelta, ScrollWheelEvent, SharedString, TaskExt, Window,
+	App, Bounds, Context, ImageFrame, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+	MouseUpEvent, Render, RenderImage, ScrollDelta, ScrollEvent, SharedString, TaskExt, Window,
 	WindowBounds, WindowOptions, div, img, prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
-use image::{Frame, RgbaImage};
-use smallvec::smallvec;
 use std::rc::Rc;
 use std::sync::{Arc, atomic::AtomicBool};
+use std::time::Duration;
 
 use crate::ui_mode::UiMode;
 
@@ -191,9 +190,7 @@ impl AutoRigApp {
 	/// Active pointers visible in the current AutoRig stage.
 	fn visible_pointers(&self) -> Vec<RigPointer> {
 		let mut list = self.state.body_pointers.clone();
-		if self.state.stage == RigStage::Hands
-			|| self.state.stage == RigStage::PostEdit
-		{
+		if self.state.stage == RigStage::Hands || self.state.stage == RigStage::PostEdit {
 			if self.state.config.include_fingers || self.state.config.include_toes {
 				list.extend(self.state.hand_foot_pointers.clone());
 			}
@@ -218,14 +215,21 @@ impl AutoRigApp {
 			self.viewport_opts,
 		);
 
-		// Convert RGBA8 framebuffer to BGRA8? GPUI's RenderImage expects image::Frame (RgbaImage).
-		if let Some(rgba_img) = RgbaImage::from_raw(
+		// Convert bc-engine RGBA8 framebuffer into tightly packed BGRA8 for GPUI RenderImage.
+		let mut bgra = Vec::with_capacity(self.framebuffer.rgba.len());
+		for px_rgba in self.framebuffer.rgba.chunks_exact(4) {
+			bgra.push(px_rgba[2]);
+			bgra.push(px_rgba[1]);
+			bgra.push(px_rgba[0]);
+			bgra.push(px_rgba[3]);
+		}
+		if let Ok(frame) = ImageFrame::from_bgra(
 			self.framebuffer.width,
 			self.framebuffer.height,
-			self.framebuffer.rgba.clone(),
+			bgra,
+			Duration::ZERO,
 		) {
-			let frame = Frame::new(rgba_img);
-			self.rendered_image = Some(Arc::new(RenderImage::new(smallvec![frame])));
+			self.rendered_image = Some(Arc::new(RenderImage::from_frames([frame])));
 		}
 	}
 
@@ -334,17 +338,12 @@ impl AutoRigApp {
 							.text_color(rgb(0xf0f2f5))
 							.child("BetterCharacter AutoRig"),
 					)
-					.child(
-						div()
-							.text_xs()
-							.text_color(rgb(0x7c8591))
-							.child(format!(
-								"· {} ({} tris · {} bones)",
-								self.state.mesh_name,
-								self.state.triangle_count,
-								self.state.rig_preview.bones.len()
-							)),
-					),
+					.child(div().text_xs().text_color(rgb(0x7c8591)).child(format!(
+						"· {} ({} tris · {} bones)",
+						self.state.mesh_name,
+						self.state.triangle_count,
+						self.state.rig_preview.bones.len()
+					))),
 			)
 			.child(stepper)
 			.child(
@@ -360,7 +359,11 @@ impl AutoRigApp {
 					}))
 					.child(action_button(
 						cx,
-						if self.inspector_open { "Hide Panel" } else { "Inspector" },
+						if self.inspector_open {
+							"Hide Panel"
+						} else {
+							"Inspector"
+						},
 						self.inspector_open,
 						|this, _, cx| {
 							this.inspector_open = !this.inspector_open;
@@ -375,7 +378,11 @@ impl AutoRigApp {
 			RenderMode::Mode2D3D => "Engine: 2D3D",
 			RenderMode::Mode3D => "Engine: 3D",
 		};
-		let proj_label = if self.camera.orthographic { "Ortho" } else { "Persp" };
+		let proj_label = if self.camera.orthographic {
+			"Ortho"
+		} else {
+			"Persp"
+		};
 
 		let toolbar = div()
 			.flex()
@@ -413,7 +420,11 @@ impl AutoRigApp {
 					))
 					.child(action_button(
 						cx,
-						if self.viewport_opts.xray { "X-Ray ON" } else { "X-Ray OFF" },
+						if self.viewport_opts.xray {
+							"X-Ray ON"
+						} else {
+							"X-Ray OFF"
+						},
 						self.viewport_opts.xray,
 						|this, _, cx| {
 							this.viewport_opts.xray = !this.viewport_opts.xray;
@@ -433,7 +444,11 @@ impl AutoRigApp {
 					))
 					.child(action_button(
 						cx,
-						if self.state.mirror_x { "Mirror X" } else { "Mirror OFF" },
+						if self.state.mirror_x {
+							"Mirror X"
+						} else {
+							"Mirror OFF"
+						},
 						self.state.mirror_x,
 						|this, _, cx| {
 							let next = !this.state.mirror_x;
@@ -486,10 +501,8 @@ impl AutoRigApp {
 			.on_mouse_down(
 				MouseButton::Left,
 				cx.listener(|this, event: &MouseDownEvent, _, cx| {
-					let (sx, sy) = this.window_to_fb(
-						f32::from(event.position.x),
-						f32::from(event.position.y),
-					);
+					let (sx, sy) =
+						this.window_to_fb(f32::from(event.position.x), f32::from(event.position.y));
 					if let Some(hit) = pick_pointer(&this.projected, sx, sy, 18.0) {
 						let id = hit.id.clone();
 						this.selected_pointer = Some(id.clone());
@@ -530,9 +543,12 @@ impl AutoRigApp {
 					}
 					DragAction::Pointer { id } => {
 						let (sx, sy) = this.window_to_fb(wx, wy);
-						let (origin, dir) =
-							this.camera
-								.screen_ray(sx, sy, this.framebuffer.width, this.framebuffer.height);
+						let (origin, dir) = this.camera.screen_ray(
+							sx,
+							sy,
+							this.framebuffer.width,
+							this.framebuffer.height,
+						);
 						let basis = this.camera.basis();
 						let mirror_x = this.state.mirror_x;
 						this.dispatch(CoreRequest::RaycastMovePointer {
@@ -547,8 +563,8 @@ impl AutoRigApp {
 					}
 					DragAction::None => {
 						let (sx, sy) = this.window_to_fb(wx, wy);
-						let next_hover = pick_pointer(&this.projected, sx, sy, 18.0)
-							.map(|p| p.id.clone());
+						let next_hover =
+							pick_pointer(&this.projected, sx, sy, 18.0).map(|p| p.id.clone());
 						if next_hover != this.hover_pointer {
 							this.hover_pointer = next_hover;
 							this.rerender_viewport();
@@ -571,7 +587,7 @@ impl AutoRigApp {
 					cx.notify();
 				}),
 			)
-			.on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+			.on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
 				let delta_y = match event.delta {
 					ScrollDelta::Lines(pt) => pt.y,
 					ScrollDelta::Pixels(pt) => f32::from(pt.y) / 36.0,
@@ -589,7 +605,12 @@ impl AutoRigApp {
 				self.visible_pointers()
 					.into_iter()
 					.find(|p| p.id == id)
-					.map(|p| format!("Joint: {} ({:.2}, {:.2}, {:.2})", p.label, p.pos[0], p.pos[1], p.pos[2]))
+					.map(|p| {
+						format!(
+							"Joint: {} ({:.2}, {:.2}, {:.2})",
+							p.label, p.pos[0], p.pos[1], p.pos[2]
+						)
+					})
 			})
 			.unwrap_or_else(|| {
 				"Left-drag joint to move (Shift = free plane) · Drag empty space to orbit · Scroll to zoom"
@@ -623,12 +644,7 @@ impl AutoRigApp {
 							.text_color(rgb(0x98a2b0))
 							.child(self.state.stage.description()),
 					)
-					.child(
-						div()
-							.text_xs()
-							.text_color(rgb(0xd4b168))
-							.child(active_hint),
-					),
+					.child(div().text_xs().text_color(rgb(0xd4b168)).child(active_hint)),
 			)
 	}
 
@@ -707,12 +723,17 @@ impl AutoRigApp {
 					.text_color(rgb(0x838d9a))
 					.child("LIMBS & APPENDAGES"),
 			)
-			.child(toggle_row(cx, "Fingers", cfg.include_fingers, |this, cx| {
-				let mut next = this.state.config.clone();
-				next.include_fingers = !next.include_fingers;
-				this.dispatch(CoreRequest::UpdateConfig { config: next });
-				cx.notify();
-			}))
+			.child(toggle_row(
+				cx,
+				"Fingers",
+				cfg.include_fingers,
+				|this, cx| {
+					let mut next = this.state.config.clone();
+					next.include_fingers = !next.include_fingers;
+					this.dispatch(CoreRequest::UpdateConfig { config: next });
+					cx.notify();
+				},
+			))
 			.child(toggle_row(cx, "Toes", cfg.include_toes, |this, cx| {
 				let mut next = this.state.config.clone();
 				next.include_toes = !next.include_toes;
@@ -776,18 +797,28 @@ impl AutoRigApp {
 					.text_color(rgb(0x838d9a))
 					.child("CONTROLLERS & BINDING"),
 			)
-			.child(toggle_row(cx, "Twist bones", cfg.add_twist_bones, |this, cx| {
-				let mut next = this.state.config.clone();
-				next.add_twist_bones = !next.add_twist_bones;
-				this.dispatch(CoreRequest::UpdateConfig { config: next });
-				cx.notify();
-			}))
-			.child(toggle_row(cx, "Eye aim rig", cfg.add_eye_aim, |this, cx| {
-				let mut next = this.state.config.clone();
-				next.add_eye_aim = !next.add_eye_aim;
-				this.dispatch(CoreRequest::UpdateConfig { config: next });
-				cx.notify();
-			}))
+			.child(toggle_row(
+				cx,
+				"Twist bones",
+				cfg.add_twist_bones,
+				|this, cx| {
+					let mut next = this.state.config.clone();
+					next.add_twist_bones = !next.add_twist_bones;
+					this.dispatch(CoreRequest::UpdateConfig { config: next });
+					cx.notify();
+				},
+			))
+			.child(toggle_row(
+				cx,
+				"Eye aim rig",
+				cfg.add_eye_aim,
+				|this, cx| {
+					let mut next = this.state.config.clone();
+					next.add_eye_aim = !next.add_eye_aim;
+					this.dispatch(CoreRequest::UpdateConfig { config: next });
+					cx.notify();
+				},
+			))
 			.child(toggle_row(
 				cx,
 				"Basic face (jaw)",
@@ -858,14 +889,20 @@ impl AutoRigApp {
 				.child(action_button(cx, "Close", false, |_, window, _| {
 					window.remove_window();
 				}))
-				.child(action_button(cx, "Next: Body Joints", true, |this, _, cx| {
-					this.dispatch(CoreRequest::SetStage {
-						stage: RigStage::Body,
-					});
-					cx.notify();
-				})),
+				.child(action_button(
+					cx,
+					"Next: Body Joints",
+					true,
+					|this, _, cx| {
+						this.dispatch(CoreRequest::SetStage {
+							stage: RigStage::Body,
+						});
+						cx.notify();
+					},
+				)),
 			RigStage::Body => {
-				let wants_hands = self.state.config.include_fingers || self.state.config.include_toes;
+				let wants_hands =
+					self.state.config.include_fingers || self.state.config.include_toes;
 				let next_label = if wants_hands {
 					"Next: Fingers & Toes"
 				} else {
@@ -948,12 +985,17 @@ impl AutoRigApp {
 					this.dispatch(CoreRequest::ResetPose);
 					cx.notify();
 				}))
-				.child(action_button(cx, "Re-Bind Weights", false, |this, _, cx| {
-					this.dispatch(CoreRequest::QueueBlenderCommand {
-						command: BlenderCommand::RebindWeights,
-					});
-					cx.notify();
-				}))
+				.child(action_button(
+					cx,
+					"Re-Bind Weights",
+					false,
+					|this, _, cx| {
+						this.dispatch(CoreRequest::QueueBlenderCommand {
+							command: BlenderCommand::RebindWeights,
+						});
+						cx.notify();
+					},
+				))
 				.child(action_button(cx, "Redo Pointers", false, |this, _, cx| {
 					this.dispatch(CoreRequest::SetStage {
 						stage: RigStage::Body,
@@ -1003,7 +1045,10 @@ impl Render for AutoRigApp {
 		let win_h = f32::from(win_size.height);
 		let inspector_w = if self.inspector_open { 280.0 } else { 0.0 };
 		self.viewport_origin = (8.0, 86.0);
-		self.viewport_size = ((win_w - inspector_w - 16.0).max(200.0), (win_h - 160.0).max(200.0));
+		self.viewport_size = (
+			(win_w - inspector_w - 16.0).max(200.0),
+			(win_h - 160.0).max(200.0),
+		);
 
 		// Dedicated AutoRig UI for Stage/PostEdit; standalone shell for future workspaces.
 		if !matches!(self.mode, UiMode::Stage | UiMode::PostEdit) {
@@ -1027,10 +1072,15 @@ impl Render for AutoRigApp {
 						.text_color(rgb(0x8892a0))
 						.child("This workspace launches separately from AutoRig once implemented."),
 				)
-				.child(action_button(cx, "Open AutoRig Instead", true, |this, _, cx| {
-					this.mode = UiMode::Stage;
-					cx.notify();
-				}));
+				.child(action_button(
+					cx,
+					"Open AutoRig Instead",
+					true,
+					|this, _, cx| {
+						this.mode = UiMode::Stage;
+						cx.notify();
+					},
+				));
 		}
 
 		div()

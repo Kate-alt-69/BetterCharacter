@@ -26,9 +26,17 @@ mod tests {
 
 		// Ray along +Y from front through chest center at Z=1.34.
 		let center = bvh
-			.raycast_volume_center(Vec3::new(0.0, -2.0, 1.34), Vec3::new(0.0, 1.0, 0.0), Some(0.6))
+			.raycast_volume_center(
+				Vec3::new(0.0, -2.0, 1.34),
+				Vec3::new(0.0, 1.0, 0.0),
+				Some(0.6),
+			)
 			.expect("ray should hit sample humanoid chest");
-		assert!(center.y.abs() < 0.05, "expected midpoint near Y=0, got {}", center.y);
+		assert!(
+			center.y.abs() < 0.05,
+			"expected midpoint near Y=0, got {}",
+			center.y
+		);
 		assert!((center.z - 1.34).abs() < 0.01);
 	}
 

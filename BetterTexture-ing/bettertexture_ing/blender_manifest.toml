@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+id = "bettertexture_ing"
+version = "0.1.0"
+name = "BetterTexture-ing"
+tagline = "Clean Auto-UV, scale-aware Auto-Texture, live UV overlap lines, and UV editing tools"
+maintainer = "Kate-alt-69"
+type = "add-on"
+
+website = "https://github.com/Kate-alt-69/BetterCharacter"
+tags = ["UV", "Paint", "Material"]
+
+blender_version_min = "4.2.0"
+license = ["SPDX:MIT"]

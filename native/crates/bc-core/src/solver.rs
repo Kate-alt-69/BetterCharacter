@@ -175,7 +175,10 @@ pub fn detect_body_pointers(
 		if band.len() < 6 {
 			continue;
 		}
-		let in_gap = band.iter().filter(|v| (v.x - sym_x).abs() < gap_eps).count();
+		let in_gap = band
+			.iter()
+			.filter(|v| (v.x - sym_x).abs() < gap_eps)
+			.count();
 		if in_gap <= ((band.len() as f32 * 0.025) as usize).max(1) {
 			crotch_u = ((i as f32 + 1.0) / N_SLICES as f32).min(0.56);
 		}
@@ -258,10 +261,17 @@ pub fn detect_body_pointers(
 			.iter()
 			.copied()
 			.filter(|v| {
-				v.z >= z0 && v.z <= z1 && (v.x - sym_x) > 0.002 && (v.x - sym_x) <= leg_outer_x * 1.05
+				v.z >= z0
+					&& v.z <= z1
+					&& (v.x - sym_x) > 0.002
+					&& (v.x - sym_x) <= leg_outer_x * 1.05
 			})
 			.collect();
-		let fallback = Vec3::new(sym_x + leg_outer_x * 0.52, p_hips.y, min_z + u_target * height);
+		let fallback = Vec3::new(
+			sym_x + leg_outer_x * 0.52,
+			p_hips.y,
+			min_z + u_target * height,
+		);
 		let c = mean_vec(&cand, fallback);
 		Vec3::new(c.x, c.y, min_z + u_target * height)
 	};
@@ -284,7 +294,11 @@ pub fn detect_body_pointers(
 		.map(|v| v.y)
 		.collect();
 	let p_foot_tip_l = if !foot_ys.is_empty() {
-		Vec3::new(p_ankle_l.x, percentile(&foot_ys, 0.05), min_z + height * 0.015)
+		Vec3::new(
+			p_ankle_l.x,
+			percentile(&foot_ys, 0.05),
+			min_z + height * 0.015,
+		)
 	} else {
 		Vec3::new(
 			p_ankle_l.x,
@@ -348,7 +362,11 @@ pub fn detect_body_pointers(
 	} else {
 		(
 			Vec3::new(sym_x + rib_half_w * 0.96, p_chest.y, sh_z),
-			Vec3::new(sym_x + height * 0.20, p_chest.y + height * 0.01, sh_z - height * 0.11),
+			Vec3::new(
+				sym_x + height * 0.20,
+				p_chest.y + height * 0.01,
+				sh_z - height * 0.11,
+			),
 			Vec3::new(sym_x + height * 0.28, p_chest.y, sh_z - height * 0.22),
 			Vec3::new(sym_x + height * 0.33, p_chest.y, sh_z - height * 0.27),
 		)
@@ -370,29 +388,185 @@ pub fn detect_body_pointers(
 	let mirror_canon = |v: Vec3| -> Vec3 { Vec3::new(2.0 * sym_x - v.x, v.y, v.z) };
 
 	let mut pointers = vec![
-		make_pointer("root", "Root", PointerKind::Root, PointerSide::C, None, to_world(p_root), None, false, PointerGroup::Body),
-		make_pointer("hips", "Hips", PointerKind::Core, PointerSide::C, Some("root"), to_world(p_hips), None, false, PointerGroup::Body),
-		make_pointer("spine", "Spine", PointerKind::Core, PointerSide::C, Some("hips"), to_world(p_spine), None, false, PointerGroup::Body),
-		make_pointer("chest", "Chest", PointerKind::Core, PointerSide::C, Some("spine"), to_world(p_chest), None, false, PointerGroup::Body),
-		make_pointer("neck", "Neck", PointerKind::Core, PointerSide::C, Some("chest"), to_world(p_neck), None, false, PointerGroup::Body),
-		make_pointer("head", "Head", PointerKind::Core, PointerSide::C, Some("neck"), to_world(p_head), None, false, PointerGroup::Body),
-		make_pointer("head_tip", "Head Tip", PointerKind::End, PointerSide::C, Some("head"), to_world(p_head_tip), None, false, PointerGroup::Body),
+		make_pointer(
+			"root",
+			"Root",
+			PointerKind::Root,
+			PointerSide::C,
+			None,
+			to_world(p_root),
+			None,
+			false,
+			PointerGroup::Body,
+		),
+		make_pointer(
+			"hips",
+			"Hips",
+			PointerKind::Core,
+			PointerSide::C,
+			Some("root"),
+			to_world(p_hips),
+			None,
+			false,
+			PointerGroup::Body,
+		),
+		make_pointer(
+			"spine",
+			"Spine",
+			PointerKind::Core,
+			PointerSide::C,
+			Some("hips"),
+			to_world(p_spine),
+			None,
+			false,
+			PointerGroup::Body,
+		),
+		make_pointer(
+			"chest",
+			"Chest",
+			PointerKind::Core,
+			PointerSide::C,
+			Some("spine"),
+			to_world(p_chest),
+			None,
+			false,
+			PointerGroup::Body,
+		),
+		make_pointer(
+			"neck",
+			"Neck",
+			PointerKind::Core,
+			PointerSide::C,
+			Some("chest"),
+			to_world(p_neck),
+			None,
+			false,
+			PointerGroup::Body,
+		),
+		make_pointer(
+			"head",
+			"Head",
+			PointerKind::Core,
+			PointerSide::C,
+			Some("neck"),
+			to_world(p_head),
+			None,
+			false,
+			PointerGroup::Body,
+		),
+		make_pointer(
+			"head_tip",
+			"Head Tip",
+			PointerKind::End,
+			PointerSide::C,
+			Some("head"),
+			to_world(p_head_tip),
+			None,
+			false,
+			PointerGroup::Body,
+		),
 	];
 
 	for (side, s_upper, s_lower, mirror) in [
 		(PointerSide::L, "L", "l", false),
 		(PointerSide::R, "R", "r", true),
 	] {
-		let map_pt = |v: Vec3| if mirror { to_world(mirror_canon(v)) } else { to_world(v) };
+		let map_pt = |v: Vec3| {
+			if mirror {
+				to_world(mirror_canon(v))
+			} else {
+				to_world(v)
+			}
+		};
 		pointers.extend([
-			make_pointer(format!("shoulder_{s_lower}"), format!("Shoulder.{s_upper}"), PointerKind::Joint, side, Some("chest"), map_pt(p_sh_l), None, false, PointerGroup::Body),
-			make_pointer(format!("elbow_{s_lower}"), format!("Elbow.{s_upper}"), PointerKind::Joint, side, Some(&format!("shoulder_{s_lower}")), map_pt(p_el_l), Some(dir_to_world(Vec3::new(0.0, 1.0, 0.0))), false, PointerGroup::Body),
-			make_pointer(format!("wrist_{s_lower}"), format!("Wrist.{s_upper}"), PointerKind::Joint, side, Some(&format!("elbow_{s_lower}")), map_pt(p_wr_l), None, false, PointerGroup::Body),
-			make_pointer(format!("hand_tip_{s_lower}"), format!("HandTip.{s_upper}"), PointerKind::End, side, Some(&format!("wrist_{s_lower}")), map_pt(p_hand_tip_l), None, false, PointerGroup::Body),
-			make_pointer(format!("thigh_{s_lower}"), format!("Thigh.{s_upper}"), PointerKind::Joint, side, Some("hips"), map_pt(p_thigh_l), None, false, PointerGroup::Body),
-			make_pointer(format!("knee_{s_lower}"), format!("Knee.{s_upper}"), PointerKind::Joint, side, Some(&format!("thigh_{s_lower}")), map_pt(p_knee_l), Some(dir_to_world(Vec3::new(0.0, -1.0, 0.0))), false, PointerGroup::Body),
-			make_pointer(format!("ankle_{s_lower}"), format!("Ankle.{s_upper}"), PointerKind::Joint, side, Some(&format!("knee_{s_lower}")), map_pt(p_ankle_l), None, false, PointerGroup::Body),
-			make_pointer(format!("foot_tip_{s_lower}"), format!("ToeTip.{s_upper}"), PointerKind::End, side, Some(&format!("ankle_{s_lower}")), map_pt(p_foot_tip_l), None, false, PointerGroup::Body),
+			make_pointer(
+				format!("shoulder_{s_lower}"),
+				format!("Shoulder.{s_upper}"),
+				PointerKind::Joint,
+				side,
+				Some("chest"),
+				map_pt(p_sh_l),
+				None,
+				false,
+				PointerGroup::Body,
+			),
+			make_pointer(
+				format!("elbow_{s_lower}"),
+				format!("Elbow.{s_upper}"),
+				PointerKind::Joint,
+				side,
+				Some(&format!("shoulder_{s_lower}")),
+				map_pt(p_el_l),
+				Some(dir_to_world(Vec3::new(0.0, 1.0, 0.0))),
+				false,
+				PointerGroup::Body,
+			),
+			make_pointer(
+				format!("wrist_{s_lower}"),
+				format!("Wrist.{s_upper}"),
+				PointerKind::Joint,
+				side,
+				Some(&format!("elbow_{s_lower}")),
+				map_pt(p_wr_l),
+				None,
+				false,
+				PointerGroup::Body,
+			),
+			make_pointer(
+				format!("hand_tip_{s_lower}"),
+				format!("HandTip.{s_upper}"),
+				PointerKind::End,
+				side,
+				Some(&format!("wrist_{s_lower}")),
+				map_pt(p_hand_tip_l),
+				None,
+				false,
+				PointerGroup::Body,
+			),
+			make_pointer(
+				format!("thigh_{s_lower}"),
+				format!("Thigh.{s_upper}"),
+				PointerKind::Joint,
+				side,
+				Some("hips"),
+				map_pt(p_thigh_l),
+				None,
+				false,
+				PointerGroup::Body,
+			),
+			make_pointer(
+				format!("knee_{s_lower}"),
+				format!("Knee.{s_upper}"),
+				PointerKind::Joint,
+				side,
+				Some(&format!("thigh_{s_lower}")),
+				map_pt(p_knee_l),
+				Some(dir_to_world(Vec3::new(0.0, -1.0, 0.0))),
+				false,
+				PointerGroup::Body,
+			),
+			make_pointer(
+				format!("ankle_{s_lower}"),
+				format!("Ankle.{s_upper}"),
+				PointerKind::Joint,
+				side,
+				Some(&format!("knee_{s_lower}")),
+				map_pt(p_ankle_l),
+				None,
+				false,
+				PointerGroup::Body,
+			),
+			make_pointer(
+				format!("foot_tip_{s_lower}"),
+				format!("ToeTip.{s_upper}"),
+				PointerKind::End,
+				side,
+				Some(&format!("ankle_{s_lower}")),
+				map_pt(p_foot_tip_l),
+				None,
+				false,
+				PointerGroup::Body,
+			),
 		]);
 	}
 
@@ -409,10 +583,50 @@ pub fn detect_body_pointers(
 				to_world(base + Vec3::new(0.0, 0.0, dz))
 			};
 			pointers.extend([
-				make_pointer(format!("{pfx}_sh"), format!("Arm{}_Shoulder.{s_upper}", pair_idx + 1), PointerKind::Joint, side, Some("spine"), map_pt(p_sh_l), None, true, PointerGroup::Body),
-				make_pointer(format!("{pfx}_el"), format!("Arm{}_Elbow.{s_upper}", pair_idx + 1), PointerKind::Joint, side, Some(&format!("{pfx}_sh")), map_pt(p_el_l), Some(dir_to_world(Vec3::new(0.0, 1.0, 0.0))), true, PointerGroup::Body),
-				make_pointer(format!("{pfx}_wr"), format!("Arm{}_Wrist.{s_upper}", pair_idx + 1), PointerKind::Joint, side, Some(&format!("{pfx}_el")), map_pt(p_wr_l), None, true, PointerGroup::Body),
-				make_pointer(format!("{pfx}_tip"), format!("Arm{}_Tip.{s_upper}", pair_idx + 1), PointerKind::End, side, Some(&format!("{pfx}_wr")), map_pt(p_hand_tip_l), None, true, PointerGroup::Body),
+				make_pointer(
+					format!("{pfx}_sh"),
+					format!("Arm{}_Shoulder.{s_upper}", pair_idx + 1),
+					PointerKind::Joint,
+					side,
+					Some("spine"),
+					map_pt(p_sh_l),
+					None,
+					true,
+					PointerGroup::Body,
+				),
+				make_pointer(
+					format!("{pfx}_el"),
+					format!("Arm{}_Elbow.{s_upper}", pair_idx + 1),
+					PointerKind::Joint,
+					side,
+					Some(&format!("{pfx}_sh")),
+					map_pt(p_el_l),
+					Some(dir_to_world(Vec3::new(0.0, 1.0, 0.0))),
+					true,
+					PointerGroup::Body,
+				),
+				make_pointer(
+					format!("{pfx}_wr"),
+					format!("Arm{}_Wrist.{s_upper}", pair_idx + 1),
+					PointerKind::Joint,
+					side,
+					Some(&format!("{pfx}_el")),
+					map_pt(p_wr_l),
+					None,
+					true,
+					PointerGroup::Body,
+				),
+				make_pointer(
+					format!("{pfx}_tip"),
+					format!("Arm{}_Tip.{s_upper}", pair_idx + 1),
+					PointerKind::End,
+					side,
+					Some(&format!("{pfx}_wr")),
+					map_pt(p_hand_tip_l),
+					None,
+					true,
+					PointerGroup::Body,
+				),
 			]);
 		}
 	}
@@ -421,8 +635,8 @@ pub fn detect_body_pointers(
 	let n_tent = config.tentacle_count as usize;
 	let n_seg = (config.tentacle_segments as usize).max(2);
 	for ti in 0..n_tent {
-		let angle = (2.0 * PI * (ti as f32) / (n_tent as f32))
-			+ if n_tent == 1 { PI * 0.5 } else { 0.0 };
+		let angle =
+			(2.0 * PI * (ti as f32) / (n_tent as f32)) + if n_tent == 1 { PI * 0.5 } else { 0.0 };
 		let dir_xy = Vec3::new(angle.cos(), angle.sin(), 0.0);
 		let mut parent_id = String::from("hips");
 		for si in 0..n_seg {
@@ -440,12 +654,20 @@ pub fn detect_body_pointers(
 			let lbl = format!(
 				"Tentacle{}_{}",
 				ti + 1,
-				if is_end { "Tip".to_string() } else { (si + 1).to_string() }
+				if is_end {
+					"Tip".to_string()
+				} else {
+					(si + 1).to_string()
+				}
 			);
 			pointers.push(make_pointer(
 				pid.clone(),
 				lbl,
-				if is_end { PointerKind::End } else { PointerKind::Joint },
+				if is_end {
+					PointerKind::End
+				} else {
+					PointerKind::Joint
+				},
 				PointerSide::X,
 				Some(&parent_id),
 				to_world(pt),
@@ -503,7 +725,10 @@ pub fn generate_hand_foot_pointers(
 			} else {
 				side_axis * sign
 			};
-			for (fi, fname) in ["Thumb", "Index", "Middle", "Ring", "Pinky"].iter().enumerate() {
+			for (fi, fname) in ["Thumb", "Index", "Middle", "Ring", "Pinky"]
+				.iter()
+				.enumerate()
+			{
 				let spread = (fi as f32 - 2.0) * (h * 0.008);
 				let base = wr_pos + f_dir * (f_len * 0.45) + fwd * (-spread);
 				let mid = base + f_dir * (f_len * 0.30);
@@ -511,9 +736,39 @@ pub fn generate_hand_foot_pointers(
 				let fid = format!("finger_{}_{s_lower}", fname.to_ascii_lowercase());
 				let wr_id = format!("wrist_{s_lower}");
 				out.extend([
-					make_pointer(format!("{fid}_1"), format!("{fname}1.{s_upper}"), PointerKind::Joint, side, Some(&wr_id), base, None, false, PointerGroup::Fingers),
-					make_pointer(format!("{fid}_2"), format!("{fname}2.{s_upper}"), PointerKind::Joint, side, Some(&format!("{fid}_1")), mid, None, false, PointerGroup::Fingers),
-					make_pointer(format!("{fid}_tip"), format!("{fname}Tip.{s_upper}"), PointerKind::End, side, Some(&format!("{fid}_2")), tip, None, false, PointerGroup::Fingers),
+					make_pointer(
+						format!("{fid}_1"),
+						format!("{fname}1.{s_upper}"),
+						PointerKind::Joint,
+						side,
+						Some(&wr_id),
+						base,
+						None,
+						false,
+						PointerGroup::Fingers,
+					),
+					make_pointer(
+						format!("{fid}_2"),
+						format!("{fname}2.{s_upper}"),
+						PointerKind::Joint,
+						side,
+						Some(&format!("{fid}_1")),
+						mid,
+						None,
+						false,
+						PointerGroup::Fingers,
+					),
+					make_pointer(
+						format!("{fid}_tip"),
+						format!("{fname}Tip.{s_upper}"),
+						PointerKind::End,
+						side,
+						Some(&format!("{fid}_2")),
+						tip,
+						None,
+						false,
+						PointerGroup::Fingers,
+					),
 				]);
 			}
 		}
@@ -540,8 +795,28 @@ pub fn generate_hand_foot_pointers(
 				let tid = format!("toe_{}_{s_lower}", tname.to_ascii_lowercase());
 				let ak_id = format!("ankle_{s_lower}");
 				out.extend([
-					make_pointer(format!("{tid}_1"), format!("{tname}.{s_upper}"), PointerKind::Joint, side, Some(&ak_id), tb, None, false, PointerGroup::Toes),
-					make_pointer(format!("{tid}_tip"), format!("{tname}Tip.{s_upper}"), PointerKind::End, side, Some(&format!("{tid}_1")), tt, None, false, PointerGroup::Toes),
+					make_pointer(
+						format!("{tid}_1"),
+						format!("{tname}.{s_upper}"),
+						PointerKind::Joint,
+						side,
+						Some(&ak_id),
+						tb,
+						None,
+						false,
+						PointerGroup::Toes,
+					),
+					make_pointer(
+						format!("{tid}_tip"),
+						format!("{tname}Tip.{s_upper}"),
+						PointerKind::End,
+						side,
+						Some(&format!("{tid}_1")),
+						tt,
+						None,
+						false,
+						PointerGroup::Toes,
+					),
 				]);
 			}
 		}
@@ -693,7 +968,14 @@ pub fn build_rig_spec(pointers: &[RigPointer], config: &RigConfig, rig_name: &st
 
 	if let Some(root_kids) = children_map.get("root") {
 		for &child in root_kids {
-			visit(child, &by_id, &children_map, config, &mut bones, &mut created_name);
+			visit(
+				child,
+				&by_id,
+				&children_map,
+				config,
+				&mut bones,
+				&mut created_name,
+			);
 		}
 	}
 
@@ -790,9 +1072,19 @@ pub fn save_pattern_memory(
 	let safe: String = name
 		.trim()
 		.chars()
-		.map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+		.map(|c| {
+			if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+				c
+			} else {
+				'_'
+			}
+		})
 		.collect();
-	let file_stem = if safe.is_empty() { "CustomPattern" } else { safe.as_str() };
+	let file_stem = if safe.is_empty() {
+		"CustomPattern"
+	} else {
+		safe.as_str()
+	};
 	let path = dir.join(format!("{file_stem}.json"));
 
 	let h = meta.height.max(1e-4);
@@ -822,7 +1114,10 @@ pub fn save_pattern_memory(
 		"archetype": meta.resolved_archetype,
 		"pointers": entries,
 	});
-	std::fs::write(&path, serde_json::to_string_pretty(&doc).unwrap_or_default())?;
+	std::fs::write(
+		&path,
+		serde_json::to_string_pretty(&doc).unwrap_or_default(),
+	)?;
 	Ok(path)
 }
 
@@ -849,12 +1144,18 @@ pub fn build_default_humanoid_mesh() -> MeshData {
 			vertices.push([center.x + c[0], center.y + c[1], center.z + c[2]]);
 		}
 		let faces = [
-			[0, 2, 1], [0, 3, 2], // bottom
-			[4, 5, 6], [4, 6, 7], // top
-			[0, 1, 5], [0, 5, 4], // front (-Y)
-			[2, 3, 7], [2, 7, 6], // back (+Y)
-			[0, 4, 7], [0, 7, 3], // right (-X)
-			[1, 2, 6], [1, 6, 5], // left (+X)
+			[0, 2, 1],
+			[0, 3, 2], // bottom
+			[4, 5, 6],
+			[4, 6, 7], // top
+			[0, 1, 5],
+			[0, 5, 4], // front (-Y)
+			[2, 3, 7],
+			[2, 7, 6], // back (+Y)
+			[0, 4, 7],
+			[0, 7, 3], // right (-X)
+			[1, 2, 6],
+			[1, 6, 5], // left (+X)
 		];
 		for f in faces {
 			triangles.push([base + f[0], base + f[1], base + f[2]]);
@@ -870,14 +1171,32 @@ pub fn build_default_humanoid_mesh() -> MeshData {
 
 	// Left & right legs + feet
 	for sign in [-1.0f32, 1.0f32] {
-		add_box(Vec3::new(sign * 0.10, 0.0, 0.64), Vec3::new(0.065, 0.07, 0.21));
-		add_box(Vec3::new(sign * 0.10, 0.01, 0.25), Vec3::new(0.055, 0.06, 0.20));
-		add_box(Vec3::new(sign * 0.10, -0.05, 0.04), Vec3::new(0.055, 0.11, 0.04));
+		add_box(
+			Vec3::new(sign * 0.10, 0.0, 0.64),
+			Vec3::new(0.065, 0.07, 0.21),
+		);
+		add_box(
+			Vec3::new(sign * 0.10, 0.01, 0.25),
+			Vec3::new(0.055, 0.06, 0.20),
+		);
+		add_box(
+			Vec3::new(sign * 0.10, -0.05, 0.04),
+			Vec3::new(0.055, 0.11, 0.04),
+		);
 
 		// A-pose arms (upper arm, forearm, hand)
-		add_box(Vec3::new(sign * 0.27, 0.0, 1.35), Vec3::new(0.11, 0.055, 0.055));
-		add_box(Vec3::new(sign * 0.48, 0.0, 1.29), Vec3::new(0.11, 0.048, 0.048));
-		add_box(Vec3::new(sign * 0.63, 0.0, 1.26), Vec3::new(0.06, 0.04, 0.03));
+		add_box(
+			Vec3::new(sign * 0.27, 0.0, 1.35),
+			Vec3::new(0.11, 0.055, 0.055),
+		);
+		add_box(
+			Vec3::new(sign * 0.48, 0.0, 1.29),
+			Vec3::new(0.11, 0.048, 0.048),
+		);
+		add_box(
+			Vec3::new(sign * 0.63, 0.0, 1.26),
+			Vec3::new(0.06, 0.04, 0.03),
+		);
 	}
 
 	MeshData {

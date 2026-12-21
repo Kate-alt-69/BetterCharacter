@@ -21,7 +21,8 @@ mod tests {
 	#[test]
 	fn renders_both_2d3d_and_3d_modes_with_pickable_pointers() {
 		let mesh = solver::build_default_humanoid_mesh();
-		let (pointers, meta) = solver::detect_body_pointers(&mesh.vertices, 0.0, &RigConfig::default());
+		let (pointers, meta) =
+			solver::detect_body_pointers(&mesh.vertices, 0.0, &RigConfig::default());
 
 		let mut cam = OrbitCamera::default();
 		cam.frame_character(meta.center, meta.height);
@@ -43,14 +44,22 @@ mod tests {
 				..ViewportOptions::default()
 			},
 		);
-		assert!(!projected_2d3d.is_empty(), "expected projected pointers in 2D3D mode");
+		assert!(
+			!projected_2d3d.is_empty(),
+			"expected projected pointers in 2D3D mode"
+		);
 
 		let hips = projected_2d3d
 			.iter()
 			.find(|p| p.id == "hips")
 			.expect("hips pointer should project inside viewport");
-		let picked = pick_pointer(&projected_2d3d, hips.screen_x + 2.0, hips.screen_y - 2.0, 16.0)
-			.expect("pick_pointer should hit hips");
+		let picked = pick_pointer(
+			&projected_2d3d,
+			hips.screen_x + 2.0,
+			hips.screen_y - 2.0,
+			16.0,
+		)
+		.expect("pick_pointer should hit hips");
 		assert_eq!(picked.id, "hips");
 
 		let projected_3d = render_viewport(

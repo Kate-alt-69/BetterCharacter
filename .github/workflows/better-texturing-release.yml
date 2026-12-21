@@ -1,0 +1,96 @@
+name: BetterTexture-ing Standalone Release
+
+on:
+  push:
+    branches:
+      - master
+      - "release/bt-v*"
+    paths:
+      - "BetterTexture-ing/**"
+      - "native/tools/release_meta.py"
+      - ".github/workflows/better-texturing-release.yml"
+  pull_request:
+    paths:
+      - "BetterTexture-ing/**"
+      - "native/tools/release_meta.py"
+      - ".github/workflows/better-texturing-release.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish BetterTexture-ing as an independent GitHub Release (tag bt-v<version>)"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Validate, Test & Package BetterTexture-ing
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{steps.meta.outputs.version}}
+      post_version: ${{steps.meta.outputs.post_version}}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Resolve version and next dynamic post-version
+        id: meta
+        run: |
+          v="$(python -c 'import tomllib; print(tomllib.load(open("BetterTexture-ing/bettertexture_ing/blender_manifest.toml","rb"))["version"])')"
+          post="$(python native/tools/release_meta.py next-post --tag "bt-v${v}" --repo "${{github.repository}}")"
+          echo "version=${v}" >> "$GITHUB_OUTPUT"
+          echo "post_version=${post}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate BetterTexture-ing Python & manifest
+        run: python BetterTexture-ing/build.py validate
+
+      - name: Run BetterTexture-ing unit tests
+        run: python BetterTexture-ing/build.py test
+
+      - name: Package standalone Blender extension ZIP
+        run: |
+          python BetterTexture-ing/build.py package \
+            --output-dir BetterTexture-ing/dist \
+            --post-version "$((10#${{steps.meta.outputs.post_version}}))" \
+            --commit "${{github.sha}}"
+
+      - name: Upload BetterTexture-ing artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: better-texturing-addon
+          path: BetterTexture-ing/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish / Update BetterTexture-ing Release
+    permissions:
+      contents: write
+    if: "(github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/bt-v'))"
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: better-texturing-addon
+          path: dist-bt
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bt-v${{needs.build-and-test.outputs.version}}
+          target_commitish: ${{github.sha}}
+          name: BetterTexture-ing v${{needs.build-and-test.outputs.version}}-${{needs.build-and-test.outputs.post_version}}
+          body: |
+            Standalone pure-Python BetterTexture-ing Blender 4.2+ extension (`v${{needs.build-and-test.outputs.version}}-${{needs.build-and-test.outputs.post_version}}`).
+            Blender sees `v${{needs.build-and-test.outputs.version}}`; the internal post-release counter auto-increments on every push to `release/bt-v${{needs.build-and-test.outputs.version}}` for seamless background hotfixes.
+          prerelease: false
+          files: |
+            dist-bt/BetterTexture-ing-${{needs.build-and-test.outputs.version}}.zip
+            dist-bt/release-meta.json
+            dist-bt/SHA256SUMS

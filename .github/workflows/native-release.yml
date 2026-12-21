@@ -2,7 +2,9 @@ name: BetterCharacter Add-on Editions
 
 on:
   push:
-    branches: [master]
+    branches:
+      - master
+      - "release/v*"
     paths:
       - "native/**"
       - "better_character/**"
@@ -87,26 +89,26 @@ jobs:
           restore-keys: |
             ${{runner.os}}-${{matrix.target}}-cargo-
 
-      # PRs and manual stable builds are tested. A master push is a deliberately
-      # untested Nightly: it compiles the latest source in Cargo's debug profile.
+      # PRs, release/v* hotfix pushes, and manual stable builds are tested & optimized.
+      # A master push is a deliberately untested Nightly in Cargo's debug profile.
       - name: Validate add-on Python source
-        if: github.event_name != 'push'
+        if: "!(github.event_name == 'push' && github.ref == 'refs/heads/master')"
         run: python build.py validate
 
       - name: Run Python regression tests
-        if: github.event_name != 'push' && runner.os == 'Linux'
+        if: "!(github.event_name == 'push' && github.ref == 'refs/heads/master') && runner.os == 'Linux'"
         run: python -m unittest discover -s native/tests -v
 
       - name: Check Rust formatting
-        if: github.event_name != 'push'
-        run: cargo fmt --manifest-path native/Cargo.toml -- --check
+        if: "!(github.event_name == 'push' && github.ref == 'refs/heads/master')"
+        run: cargo fmt --manifest-path native/Cargo.toml --all -- --check
 
       - name: Run native Rust tests
-        if: github.event_name != 'push' && runner.os == 'Linux'
-        run: cargo test --manifest-path native/Cargo.toml --target ${{matrix.target}}
+        if: "!(github.event_name == 'push' && github.ref == 'refs/heads/master') && runner.os == 'Linux'"
+        run: cargo test --manifest-path native/Cargo.toml --workspace --target ${{matrix.target}}
 
       - name: Build optimized stable Studio sidecar
-        if: github.event_name != 'push'
+        if: "!(github.event_name == 'push' && github.ref == 'refs/heads/master')"
         run: python build.py sidecar --target ${{matrix.target}} --profile release --artifact-dir artifacts
 
       - name: Fresh unoptimized Nightly Studio sidecar
@@ -123,9 +125,13 @@ jobs:
 
   package-release:
     name: Build and verify stable add-on editions
-    if: github.event_name != 'push'
+    if: "!(github.event_name == 'push' && github.ref == 'refs/heads/master')"
     needs: build
     runs-on: ubuntu-22.04
+    outputs:
+      version: ${{steps.meta.outputs.version}}
+      post_compact: ${{steps.meta.outputs.post_compact}}
+      post_complete: ${{steps.meta.outputs.post_complete}}
     steps:
       - uses: actions/checkout@v4
 
@@ -137,19 +143,44 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Check selected version for a manual stable release
-        if: github.event_name == 'workflow_dispatch'
+      - name: Resolve version and next dynamic post-version
+        id: meta
         env:
           REQUESTED_VERSION: ${{inputs.version}}
         run: |
           actual_version="$(python -c 'import json; print(json.load(open("better_character/native_release.json", encoding="utf-8"))["version"])')"
-          if [ "$actual_version" != "$REQUESTED_VERSION" ]; then
+          if [ "${{github.event_name}}" = "workflow_dispatch" ] && [ "$actual_version" != "$REQUESTED_VERSION" ]; then
             echo "Requested stable version $REQUESTED_VERSION does not match source version $actual_version."
             exit 1
           fi
+          post_compact="$(python native/tools/release_meta.py next-post --tag "v${actual_version}-compact" --repo "${{github.repository}}")"
+          post_complete="$(python native/tools/release_meta.py next-post --tag "v${actual_version}-complete" --repo "${{github.repository}}")"
+          echo "version=${actual_version}" >> "$GITHUB_OUTPUT"
+          echo "post_compact=${post_compact}" >> "$GITHUB_OUTPUT"
+          echo "post_complete=${post_complete}" >> "$GITHUB_OUTPUT"
 
       - name: Build and verify stable Compact and Complete editions
         run: python build.py release --artifact-dir artifacts --output-dir dist
+
+      - name: Write dynamic post-release metadata (release-meta.json)
+        run: |
+          v="${{steps.meta.outputs.version}}"
+          python native/tools/release_meta.py write \
+            --addon-id better_character \
+            --base-version "$v" \
+            --post-version "$((10#${{steps.meta.outputs.post_compact}}))" \
+            --tag "v${v}-compact" \
+            --asset "dist/compact/better_character-${v}-compact.zip" \
+            --out "dist/compact/release-meta.json" \
+            --commit "${{github.sha}}"
+          python native/tools/release_meta.py write \
+            --addon-id better_character \
+            --base-version "$v" \
+            --post-version "$((10#${{steps.meta.outputs.post_complete}}))" \
+            --tag "v${v}-complete" \
+            --asset "dist/complete/better_character-${v}-complete.zip" \
+            --out "dist/complete/release-meta.json" \
+            --commit "${{github.sha}}"
 
       - name: Upload stable versioned packages for publishing
         uses: actions/upload-artifact@v4
@@ -191,10 +222,10 @@ jobs:
           retention-days: 30
 
   publish-compact:
-    name: Publish stable Compact Blender add-on
+    name: Publish / Update Compact Release
     permissions:
       contents: write
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    if: "(github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v'))"
     needs: package-release
     runs-on: ubuntu-latest
     steps:
@@ -205,22 +236,23 @@ jobs:
           path: dist
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{inputs.version}}-compact
+          tag_name: v${{needs.package-release.outputs.version}}-compact
           target_commitish: ${{github.sha}}
-          name: BetterCharacter v${{inputs.version}} - Compact
+          name: BetterCharacter v${{needs.package-release.outputs.version}}-${{needs.package-release.outputs.post_compact}} - Compact
           body: |
-            Stable Compact edition of BetterCharacter.
-            This smaller add-on downloads the current platform's Studio binary and the floating Stage module only when requested.
+            Stable Compact edition of BetterCharacter (`v${{needs.package-release.outputs.version}}-${{needs.package-release.outputs.post_compact}}`).
+            Blender sees `v${{needs.package-release.outputs.version}}`; the internal post-release counter auto-increments on every push to `release/v${{needs.package-release.outputs.version}}` for seamless background hotfixes.
           prerelease: false
           files: |
-            dist/compact/better_character-${{inputs.version}}-compact.zip
+            dist/compact/better_character-${{needs.package-release.outputs.version}}-compact.zip
+            dist/compact/release-meta.json
             dist/compact/SHA256SUMS
 
   publish-complete:
-    name: Publish stable Complete Blender add-on
+    name: Publish / Update Complete Release
     permissions:
       contents: write
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    if: "(github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v'))"
     needs: package-release
     runs-on: ubuntu-latest
     steps:
@@ -231,18 +263,19 @@ jobs:
           path: dist
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{inputs.version}}-complete
+          tag_name: v${{needs.package-release.outputs.version}}-complete
           target_commitish: ${{github.sha}}
-          name: BetterCharacter v${{inputs.version}} - Complete
+          name: BetterCharacter v${{needs.package-release.outputs.version}}-${{needs.package-release.outputs.post_complete}} - Complete
           body: |
-            Stable Complete edition of BetterCharacter.
-            This optimized, tested add-on includes every Python script, the floating Stage window, Studio binaries for all supported platforms, and their runtime sidecars.
+            Stable Complete edition of BetterCharacter (`v${{needs.package-release.outputs.version}}-${{needs.package-release.outputs.post_complete}}`).
+            Blender sees `v${{needs.package-release.outputs.version}}`; the internal post-release counter auto-increments on every push to `release/v${{needs.package-release.outputs.version}}` for seamless background hotfixes.
             Separate Studio and Stage-window assets are attached for Compact installations.
           prerelease: false
           files: |
-            dist/complete/better_character-${{inputs.version}}-complete.zip
+            dist/complete/better_character-${{needs.package-release.outputs.version}}-complete.zip
             dist/complete/studio-windows-x86_64.zip
             dist/complete/studio-linux-x86_64.zip
             dist/complete/studio-macos-aarch64.zip
             dist/complete/stage-window.zip
+            dist/complete/release-meta.json
             dist/complete/SHA256SUMS

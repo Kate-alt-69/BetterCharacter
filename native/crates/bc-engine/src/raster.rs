@@ -232,19 +232,17 @@ impl FrameBuffer {
 		color: [u8; 4],
 	) {
 		let min_x = p0.0.min(p1.0).min(p2.0).floor().max(0.0) as i32;
-		let max_x = p0
-			.0
-			.max(p1.0)
-			.max(p2.0)
-			.ceil()
-			.min((self.width as i32 - 1) as f32) as i32;
+		let max_x =
+			p0.0.max(p1.0)
+				.max(p2.0)
+				.ceil()
+				.min((self.width as i32 - 1) as f32) as i32;
 		let min_y = p0.1.min(p1.1).min(p2.1).floor().max(0.0) as i32;
-		let max_y = p0
-			.1
-			.max(p1.1)
-			.max(p2.1)
-			.ceil()
-			.min((self.height as i32 - 1) as f32) as i32;
+		let max_y =
+			p0.1.max(p1.1)
+				.max(p2.1)
+				.ceil()
+				.min((self.height as i32 - 1) as f32) as i32;
 
 		let area = edge_fn(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1);
 		if area.abs() < 1e-4 {
@@ -300,9 +298,9 @@ impl FrameBuffer {
 				}
 				let d = self.depth[idx];
 				let neighbors = [idx - 1, idx + 1, idx - w, idx + w];
-				let is_edge = neighbors.iter().any(|&n| {
-					self.silhouette[n] == 0 || (self.depth[n] - d).abs() > 0.14
-				});
+				let is_edge = neighbors
+					.iter()
+					.any(|&n| self.silhouette[n] == 0 || (self.depth[n] - d).abs() > 0.14);
 				if is_edge {
 					edges.push((x as i32, y as i32));
 				}

@@ -119,9 +119,7 @@ impl MeshBvh {
 		let mid = count / 2;
 		let slice = &mut self.tris[start..start + count];
 		slice.select_nth_unstable_by(mid, |a, b| {
-			a.centroid
-				.axis(axis)
-				.total_cmp(&b.centroid.axis(axis))
+			a.centroid.axis(axis).total_cmp(&b.centroid.axis(axis))
 		});
 
 		let left_idx = self.build_node(start, mid);
@@ -147,9 +145,21 @@ impl MeshBvh {
 			return None;
 		}
 		let inv_dir = Vec3::new(
-			if rdir.x.abs() > 1e-8 { 1.0 / rdir.x } else { f32::INFINITY },
-			if rdir.y.abs() > 1e-8 { 1.0 / rdir.y } else { f32::INFINITY },
-			if rdir.z.abs() > 1e-8 { 1.0 / rdir.z } else { f32::INFINITY },
+			if rdir.x.abs() > 1e-8 {
+				1.0 / rdir.x
+			} else {
+				f32::INFINITY
+			},
+			if rdir.y.abs() > 1e-8 {
+				1.0 / rdir.y
+			} else {
+				f32::INFINITY
+			},
+			if rdir.z.abs() > 1e-8 {
+				1.0 / rdir.z
+			} else {
+				f32::INFINITY
+			},
 		);
 
 		let mut best_t = max_dist;
@@ -304,9 +314,5 @@ fn intersect_triangle(tri: &Tri, origin: Vec3, dir: Vec3, max_t: f32) -> Option<
 		return None;
 	}
 	let t = e2.dot(qvec) * inv_det;
-	if t > 1e-5 && t < max_t {
-		Some(t)
-	} else {
-		None
-	}
+	if t > 1e-5 && t < max_t { Some(t) } else { None }
 }

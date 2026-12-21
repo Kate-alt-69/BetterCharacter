@@ -16,6 +16,12 @@ TARGETS = {
     "macos-aarch64": "better-character",
 }
 
+CORE_TARGETS = {
+    "windows-x86_64": "core.exe",
+    "linux-x86_64": "core",
+    "macos-aarch64": "core",
+}
+
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -182,6 +188,10 @@ def build_release(
         component_entries: dict[str, bytes] = {
             f"bin/{target}/{executable_name}": binary.read_bytes()
         }
+        core_name = CORE_TARGETS[target]
+        core_binary = artifact_root / core_name
+        if core_binary.is_file() and core_binary.stat().st_size > 0:
+            component_entries[f"bin/{target}/{core_name}"] = core_binary.read_bytes()
         for runtime_file in _runtime_files(artifact_root, target):
             relative = runtime_file.relative_to(artifact_root).as_posix()
             component_entries[relative] = runtime_file.read_bytes()
@@ -228,6 +238,10 @@ def build_release(
                 artifact_root = artifact_dir / f"native-{target}"
                 binary = artifact_root / executable_name
                 packaged_files[f"native/bin/{target}/{executable_name}"] = binary.read_bytes()
+                core_name = CORE_TARGETS[target]
+                core_binary = artifact_root / core_name
+                if core_binary.is_file() and core_binary.stat().st_size > 0:
+                    packaged_files[f"native/bin/{target}/{core_name}"] = core_binary.read_bytes()
                 for runtime_file in _runtime_files(artifact_root, target):
                     relative = runtime_file.relative_to(artifact_root / "runtime").as_posix()
                     packaged_files[f"native/runtime/{relative}"] = runtime_file.read_bytes()
@@ -319,12 +333,19 @@ def build_nightly(
             source_commit=source_commit,
         )
         binary = artifact_root / executable_name
+        binary_bytes = binary.read_bytes()
         binary_member = f"native/bin/{target}/{executable_name}"
-        packaged_files[binary_member] = binary.read_bytes()
+        packaged_files[binary_member] = binary_bytes
 
         component_members = {
-            f"bin/{target}/{executable_name}": sha256_bytes(binary.read_bytes())
+            f"bin/{target}/{executable_name}": sha256_bytes(binary_bytes)
         }
+        core_name = CORE_TARGETS[target]
+        core_binary = artifact_root / core_name
+        if core_binary.is_file() and core_binary.stat().st_size > 0:
+            core_bytes = core_binary.read_bytes()
+            packaged_files[f"native/bin/{target}/{core_name}"] = core_bytes
+            component_members[f"bin/{target}/{core_name}"] = sha256_bytes(core_bytes)
         for runtime_file in _runtime_files(artifact_root, target):
             relative = runtime_file.relative_to(artifact_root / "runtime").as_posix()
             packaged_member = f"native/runtime/{relative}"
